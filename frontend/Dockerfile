@@ -7,7 +7,7 @@ ARG HTTPS_PROXY
 ENV HTTP_PROXY=${HTTP_PROXY} HTTPS_PROXY=${HTTPS_PROXY}
 WORKDIR /app
 COPY package*.json ./
-RUN npm install
+RUN npm install --registry=https://registry.npmmirror.com --no-audit --no-fund
 
 # 第二阶段:构建
 FROM node:20-alpine AS builder

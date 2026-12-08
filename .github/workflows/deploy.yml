@@ -27,28 +27,30 @@ jobs:
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           command_timeout: 30m
-          script_stop: true
           script: |
-            set -e
+            set -eE
+            trap 'echo "::error::部署失败 line=$LINENO command=$BASH_COMMAND"; docker compose ps || true; exit 1' ERR
+
             cd /root/interview-arena
 
-            echo "== 1. 同步代码（强制对齐远程，避免服务器本地改动导致 git pull 冲突） =="
+            echo "::notice::[1/4] 同步代码"
             git fetch origin main
             git reset --hard origin/main
-            echo "当前提交: $(git rev-parse --short HEAD) $(git log -1 --pretty=%s)"
+            echo "::notice::[1/4] 代码就绪 commit=$(git rev-parse --short HEAD) $(git log -1 --pretty=%s)"
 
-            echo "== 2. 构建镜像（构建成功后再替换容器，减少停机窗口） =="
+            echo "::notice::[2/4] 开始构建镜像"
             docker compose build
+            echo "::notice::[2/4] 镜像构建完成"
 
-            echo "== 3. 启动/重建服务 =="
+            echo "::notice::[3/4] 启动/重建服务"
             docker compose up -d --remove-orphans
+            echo "::notice::[3/4] 容器已启动"
 
-            echo "== 4. 健康检查（最多等待 200s） =="
+            echo "::notice::[4/4] 健康检查（最多等待 200s）"
             HEALTH_OK=0
             for i in $(seq 1 40); do
               if curl -fsS http://127.0.0.1/api/health > /tmp/interview-health.json; then
-                echo "健康检查通过:"
-                cat /tmp/interview-health.json
+                echo "::notice::健康检查通过 $(cat /tmp/interview-health.json)"
                 HEALTH_OK=1
                 break
               fi
@@ -68,4 +70,4 @@ jobs:
             fi
 
             docker image prune -f
-            echo "部署完成: $(date)"
+            echo "::notice::部署完成 $(date)"
