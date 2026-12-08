@@ -47,6 +47,20 @@ jobs:
             git reset --hard origin/main
             echo "::notice::[1/4] 代码就绪 commit=$(git rev-parse --short HEAD) $(git log -1 --pretty=%s)"
 
+            echo "::notice::[1.5/4] 检查 Docker 构建代理"
+            echo "::notice::Docker Proxy: $(docker info 2>/dev/null | grep -i proxy | tr '\n' ' ')"
+            if ! curl -x http://127.0.0.1:7890 -s -o /dev/null -m 5 https://pypi.org; then
+              echo "::warning::Clash 代理不可用，尝试启动"
+              systemctl start clash 2>/dev/null || true
+              nohup clash -d /etc/clash >/tmp/clash.log 2>&1 &
+              sleep 10
+            fi
+            if curl -x http://127.0.0.1:7890 -s -o /dev/null -m 10 https://pypi.org; then
+              echo "::notice::Docker 构建代理可用"
+            else
+              echo "::warning::Docker 构建代理仍不可用，构建可能失败"
+            fi
+
             echo "::notice::[2/4] 开始构建镜像"
             if ! docker compose build > /tmp/agent-build.log 2>&1; then
               echo "::error::BUILD_FAILED $(tail -n 30 /tmp/agent-build.log | tr '\n' '|')"
