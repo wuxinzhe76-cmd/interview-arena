@@ -203,10 +203,13 @@ public class ObservabilityService {
         attributes.forEach((k, v) -> {
             if (v == null) {
                 result.put(k, "");
-            } else if (v instanceof String || v instanceof Number || v instanceof Boolean) {
+            } else if (v instanceof String s) {
+                // 链路里可能带 Prompt / Tool 输出等长文本，入库前统一截断
+                result.put(k, truncate(s));
+            } else if (v instanceof Number || v instanceof Boolean) {
                 result.put(k, v);
             } else {
-                result.put(k, String.valueOf(v));
+                result.put(k, truncate(String.valueOf(v)));
             }
         });
         result.putIfAbsent("service", properties.getServiceName());

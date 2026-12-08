@@ -60,6 +60,9 @@ public class LlmObservabilityAspect {
             String responseText = extractResponse(response);
 
             Map<String, Object> attrs = new LinkedHashMap<>();
+            // 链路展示只关心有用的内容：输入 Prompt 与输出 Response
+            attrs.put("input", promptText);
+            attrs.put("output", responseText);
             attrs.put("model", model);
             attrs.put("provider", providerOf(model));
             attrs.put("input_tokens", inputTokens);
@@ -76,7 +79,11 @@ public class LlmObservabilityAspect {
         } catch (Throwable e) {
             long durationMs = System.currentTimeMillis() - start;
             String error = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-            observability.endSpan(span, "FAILURE", Map.of("error", error));
+            Map<String, Object> attrs = new LinkedHashMap<>();
+            attrs.put("input", promptText);
+            attrs.put("output", "");
+            attrs.put("error", error);
+            observability.endSpan(span, "FAILURE", attrs);
             observability.recordPrompt(span, "unknown", promptText, "", 0, 0,
                     durationMs, false, "error", error);
             throw e;

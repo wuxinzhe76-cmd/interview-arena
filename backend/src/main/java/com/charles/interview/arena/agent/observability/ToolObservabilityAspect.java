@@ -54,7 +54,7 @@ public class ToolObservabilityAspect {
             String outputJson = observability.toJson(result != null ? result.getData() : null);
 
             observability.endSpan(span, success ? "SUCCESS" : "FAILURE",
-                    attributes(toolName, durationMs, error));
+                    attributes(toolName, inputJson, outputJson, durationMs, error));
             observability.recordToolCall(span, toolName, resolveToolType(toolName),
                     inputJson, outputJson, durationMs, status, error);
             return result;
@@ -62,16 +62,21 @@ public class ToolObservabilityAspect {
         } catch (Throwable e) {
             long durationMs = System.currentTimeMillis() - start;
             String error = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-            observability.endSpan(span, "FAILURE", attributes(toolName, durationMs, error));
+            observability.endSpan(span, "FAILURE",
+                    attributes(toolName, inputJson, "", durationMs, error));
             observability.recordToolCall(span, toolName, resolveToolType(toolName),
                     inputJson, "", durationMs, "error", error);
             throw e;
         }
     }
 
-    private Map<String, Object> attributes(String toolName, long durationMs, String error) {
+    private Map<String, Object> attributes(String toolName, String input, String output,
+                                           long durationMs, String error) {
         Map<String, Object> attrs = new LinkedHashMap<>();
         attrs.put("tool_name", toolName);
+        // 链路展示只关心有用的内容：工具入参与结果
+        attrs.put("input", input);
+        attrs.put("output", output);
         attrs.put("duration_ms", durationMs);
         if (error != null && !error.isEmpty()) {
             attrs.put("error", error);
