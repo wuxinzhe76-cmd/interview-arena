@@ -60,6 +60,9 @@ jobs:
             else
               echo "::warning::Docker 构建代理仍不可用，构建可能失败"
             fi
+            echo "::notice::ClashBin=$(command -v clash || command -v mihomo || echo missing)"
+            echo "::notice::ClashLog=$(tail -n 5 /tmp/clash.log 2>/dev/null | tr '\n' '|')"
+            echo "::notice::Images=$(docker images --format '{{.Repository}}:{{.Tag}}' | sort | tr '\n' ',')"
 
             echo "::notice::[2/4] 开始构建镜像"
             if ! docker compose build > /tmp/agent-build.log 2>&1; then
