@@ -33,6 +33,8 @@ services:
       - SPRING_AI_MCP_CLIENT_ENABLED=false
       - SPRING_KAFKA_LISTENER_AUTO_STARTUP=false
       - SPRING_KAFKA_ADMIN_AUTO_CREATE=false
+      # 避免 JVM 优先走 IPv6（部分云服务器 IPv6 黑洞会导致 HTTPS 请求挂到超时）
+      - JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true
     networks:
       - interview-net
       - infra-net
