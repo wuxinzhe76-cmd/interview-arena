@@ -38,21 +38,6 @@ jobs:
             git reset --hard origin/main
             echo "::notice::[1/4] 代码就绪 commit=$(git rev-parse --short HEAD) $(git log -1 --pretty=%s)"
 
-            echo "::notice::[诊断] MiniMax HTTP $(curl -s -o /dev/null -w '%{http_code}' -m 10 https://api.minimaxi.com || echo fail)"
-            echo "::notice::[诊断] DashScope HTTP $(curl -s -o /dev/null -w '%{http_code}' -m 10 https://dashscope.aliyuncs.com || echo fail)"
-            echo "::notice::[诊断] MINIMAX_API_KEY=$(docker compose exec -T backend sh -c 'test -n "$MINIMAX_API_KEY"' >/dev/null 2>&1 && echo set || echo missing)"
-            echo "::notice::[诊断] DASHSCOPE_API_KEY=$(docker compose exec -T backend sh -c 'test -n "$AI_DASHSCOPE_API_KEY"' >/dev/null 2>&1 && echo set || echo missing)"
-            echo "::notice::[诊断] 容器 DNS=$(docker compose exec -T backend getent hosts api.minimaxi.com | head -n1 || echo fail)"
-            echo "::notice::[诊断] 容器到 MiniMax TCP=$(docker compose exec -T backend bash -c 'exec 3<>/dev/tcp/api.minimaxi.com/443 && echo ok' 2>/dev/null || echo fail)"
-            KEY=$(docker compose exec -T backend printenv MINIMAX_API_KEY | tr -d '\r')
-            CHAT=$(curl -sS -m 30 -o /dev/null -w '%{http_code} %{time_total}s' https://api.minimaxi.com/v1/chat/completions -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{"model":"MiniMax-M3","messages":[{"role":"user","content":"hi"}],"max_tokens":8}' || echo fail)
-            echo "::notice::[诊断] MiniMax chat HTTP=$CHAT"
-            DKEY=$(docker compose exec -T backend printenv AI_DASHSCOPE_API_KEY | tr -d '\r')
-            DCHAT=$(curl -sS -m 30 -o /dev/null -w '%{http_code} %{time_total}s' https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions -H "Authorization: Bearer $DKEY" -H 'Content-Type: application/json' -d '{"model":"qwen-plus","messages":[{"role":"user","content":"hi"}],"max_tokens":8}' || echo fail)
-            echo "::notice::[诊断] DashScope chat HTTP=$DCHAT"
-            DEMB=$(curl -sS -m 30 -o /dev/null -w '%{http_code} %{time_total}s' https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings -H "Authorization: Bearer $DKEY" -H 'Content-Type: application/json' -d '{"model":"text-embedding-v3","input":["hello"]}' || echo fail)
-            echo "::notice::[诊断] DashScope embedding HTTP=$DEMB"
-
             echo "::notice::[2/4] 开始构建镜像"
             docker compose build
             echo "::notice::[2/4] 镜像构建完成"
@@ -87,23 +72,6 @@ jobs:
             if ! grep -q '"status":"ok"' /tmp/interview-health.json; then
               echo "::warning::服务已启动，但依赖存在降级项，请查看上面的健康检查详情"
             fi
-
-            LOGS=$(docker compose logs --tail=200 backend 2>&1 | { grep -iE 'ERROR|Exception|Caused by' || true; } | tail -n 8 | tr '\n' '|')
-            echo "::error::BACKEND_LOG $LOGS"
-
-            echo "::notice::[诊断] 触发一次面试与 RAG 请求，采集异常"
-            DIAG_USER="diag_$(date +%s)"
-            curl -s -X POST http://127.0.0.1/api/user/register -H 'Content-Type: application/json' -d "{\"username\":\"$DIAG_USER\",\"password\":\"Diag123456\"}" >/dev/null || true
-            TOKEN=$(curl -s -X POST http://127.0.0.1/api/user/login -H 'Content-Type: application/json' -d "{\"username\":\"$DIAG_USER\",\"password\":\"Diag123456\"}" | grep -o '"accessToken":"[^"]*"' | cut -d'"' -f4)
-            START_RESP=$(curl -s -m 90 -X POST http://127.0.0.1/api/interview/start -H 'Content-Type: application/json' -H "Authorization: $TOKEN" -d '{"mode":2}')
-            echo "::error::START_RESP=$START_RESP"
-            RAG_RESP=$(curl -s -m 90 -X POST http://127.0.0.1/api/rag/chat -H 'Content-Type: application/json' -H "Authorization: $TOKEN" -d '{"message":"What is Redis persistence?"}')
-            echo "::error::RAG_RESP=$RAG_RESP"
-            sleep 2
-            TAIL=$(docker compose logs --tail=150 backend 2>&1 | tail -n 120 | tr '\n' '|')
-            echo "::error::BACKEND_TAIL=$TAIL"
-            ERRMSG=$(docker compose logs --tail=300 backend 2>&1 | grep -E "ERROR|Caused by:" | tail -n 10 | cut -c1-400 | tr '\n' '|')
-            echo "::error::ERRMSG=$ERRMSG"
 
             docker image prune -f
             echo "::notice::部署完成 $(date)"
