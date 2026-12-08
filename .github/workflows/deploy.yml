@@ -48,7 +48,10 @@ jobs:
             echo "::notice::[1/4] 代码就绪 commit=$(git rev-parse --short HEAD) $(git log -1 --pretty=%s)"
 
             echo "::notice::[2/4] 开始构建镜像"
-            docker compose build
+            if ! docker compose build > /tmp/agent-build.log 2>&1; then
+              echo "::error::BUILD_FAILED $(tail -n 30 /tmp/agent-build.log | tr '\n' '|')"
+              exit 1
+            fi
             echo "::notice::[2/4] 镜像构建完成"
 
             echo "::notice::[3/4] 启动/重建服务"
