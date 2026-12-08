@@ -32,7 +32,7 @@ public class LlmObservabilityAspect {
     private final ObservabilityService observability;
     private final ObservabilityProperties properties;
 
-    @Around("execution(* org.springframework.ai.chat.model.ChatModel+.call(org.springframework.ai.chat.prompt.Prompt))")
+    @Around("execution(* org.springframework.ai.chat.model.ChatModel+.call(org.springframework.ai.chat.prompt.Prompt)) && !bean(primaryChatModel)")
     public Object around(ProceedingJoinPoint joinPoint) throws Throwable {
         if (!properties.isEnabled()) {
             return joinPoint.proceed();
