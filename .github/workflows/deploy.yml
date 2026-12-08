@@ -48,15 +48,15 @@ jobs:
             docker compose exec -T nginx nginx -s reload
             echo "::notice::[3/4] 容器已启动，Nginx 配置已重载"
 
-            echo "::notice::[4/4] 健康检查（最多等待 200s）"
+            echo "::notice::[4/4] 健康检查（最多等待 300s）"
             HEALTH_OK=0
-            for i in $(seq 1 40); do
+            for i in $(seq 1 60); do
               if curl -fsS http://127.0.0.1/api/health > /tmp/interview-health.json; then
                 echo "::notice::健康检查通过 $(cat /tmp/interview-health.json)"
                 HEALTH_OK=1
                 break
               fi
-              echo "等待服务就绪... ($i/40)"
+              echo "等待服务就绪... ($i/60)"
               sleep 5
             done
 
