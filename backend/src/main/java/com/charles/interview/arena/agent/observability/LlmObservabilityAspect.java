@@ -1,0 +1,117 @@
+package com.charles.interview.arena.agent.observability;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.aspectj.lang.ProceedingJoinPoint;
+import org.aspectj.lang.annotation.Around;
+import org.aspectj.lang.annotation.Aspect;
+import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.stereotype.Component;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+/**
+ * LLM 调用埋点切面
+ * <p>
+ * 对应 Python SDK 的 LLMInterceptor：
+ * 在 ChatModel.call(Prompt) 前后取模型名、token 用量、耗时，
+ * 自动上报 llm_metrics 与 prompt 两类数据。
+ * <p>
+ * 只拦截同步 call；流式 stream 在 P1 阶段补充 prefill/decode 细分。
+ */
+@Slf4j
+@Aspect
+@Component
+@RequiredArgsConstructor
+public class LlmObservabilityAspect {
+
+    private final ObservabilityService observability;
+    private final ObservabilityProperties properties;
+
+    @Around("execution(* org.springframework.ai.chat.model.ChatModel+.call(org.springframework.ai.chat.prompt.Prompt))")
+    public Object around(ProceedingJoinPoint joinPoint) throws Throwable {
+        if (!properties.isEnabled()) {
+            return joinPoint.proceed();
+        }
+
+        Prompt prompt = joinPoint.getArgs().length > 0 && joinPoint.getArgs()[0] instanceof Prompt p ? p : null;
+        String promptText = extractPrompt(prompt);
+
+        TraceSpan span = observability.startSpan("llm_call", "LLM");
+        long start = System.currentTimeMillis();
+
+        try {
+            ChatResponse response = (ChatResponse) joinPoint.proceed();
+            long durationMs = System.currentTimeMillis() - start;
+
+            String model = "unknown";
+            Usage usage = null;
+            if (response != null && response.getMetadata() != null) {
+                model = response.getMetadata().getModel() != null ? response.getMetadata().getModel() : "unknown";
+                usage = response.getMetadata().getUsage();
+            }
+            int inputTokens = usage != null && usage.getPromptTokens() != null ? usage.getPromptTokens() : 0;
+            int outputTokens = usage != null && usage.getCompletionTokens() != null ? usage.getCompletionTokens() : 0;
+            double tps = durationMs > 0 ? outputTokens / (durationMs / 1000.0) : 0.0;
+            String responseText = extractResponse(response);
+
+            Map<String, Object> attrs = new LinkedHashMap<>();
+            attrs.put("model", model);
+            attrs.put("provider", providerOf(model));
+            attrs.put("input_tokens", inputTokens);
+            attrs.put("output_tokens", outputTokens);
+            attrs.put("duration_ms", durationMs);
+
+            observability.endSpan(span, "SUCCESS", attrs);
+            observability.recordLlmMetrics(span, model, providerOf(model), 0, durationMs,
+                    inputTokens, outputTokens, tps);
+            observability.recordPrompt(span, model, promptText, responseText,
+                    inputTokens, outputTokens, durationMs, false, "success", "");
+            return response;
+
+        } catch (Throwable e) {
+            long durationMs = System.currentTimeMillis() - start;
+            String error = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            observability.endSpan(span, "FAILURE", Map.of("error", error));
+            observability.recordPrompt(span, "unknown", promptText, "", 0, 0,
+                    durationMs, false, "error", error);
+            throw e;
+        }
+    }
+
+    private String extractPrompt(Prompt prompt) {
+        if (prompt == null) {
+            return "";
+        }
+        if (prompt.getUserMessage() != null && prompt.getUserMessage().getText() != null) {
+            return prompt.getUserMessage().getText();
+        }
+        return prompt.getContents() != null ? prompt.getContents() : "";
+    }
+
+    private String extractResponse(ChatResponse response) {
+        if (response == null || response.getResult() == null || response.getResult().getOutput() == null) {
+            return "";
+        }
+        String text = response.getResult().getOutput().getText();
+        return text != null ? text : "";
+    }
+
+    private String providerOf(String model) {
+        String m = model == null ? "" : model.toLowerCase();
+        if (m.contains("qwen")) {
+            return "dashscope";
+        }
+        if (m.contains("minimax")) {
+            return "minimax";
+        }
+        if (m.contains("deepseek")) {
+            return "deepseek";
+        }
+        return "openai-compatible";
+    }
+}

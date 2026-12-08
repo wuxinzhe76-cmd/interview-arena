@@ -31,6 +31,15 @@ jobs:
             set -eE
             trap 'echo "::error::部署失败 line=$LINENO command=$BASH_COMMAND"; docker compose ps || true; exit 1' ERR
 
+            echo "::notice::[0/4] 同步可观测平台代码"
+            if [ -d /root/agent-observability/.git ]; then
+              cd /root/agent-observability
+              git fetch origin main
+              git reset --hard origin/main
+            else
+              git clone https://github.com/wuxinzhe76-cmd/agent-observability.git /root/agent-observability
+            fi
+
             cd /root/interview-arena
 
             echo "::notice::[1/4] 同步代码"
@@ -72,6 +81,9 @@ jobs:
             if ! grep -q '"status":"ok"' /tmp/interview-health.json; then
               echo "::warning::服务已启动，但依赖存在降级项，请查看上面的健康检查详情"
             fi
+
+            AGENT_HEALTH=$(curl -s -o /dev/null -w '%{http_code}' -m 10 http://127.0.0.1/agent-health || echo fail)
+            echo "::notice::[诊断] Agent-Insight Collector health=$AGENT_HEALTH"
 
             docker image prune -f
             echo "::notice::部署完成 $(date)"

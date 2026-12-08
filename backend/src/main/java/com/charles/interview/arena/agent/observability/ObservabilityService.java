@@ -1,130 +1,223 @@
 package com.charles.interview.arena.agent.observability;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
 /**
- * 可观测性服务(统一入口)
+ * 可观测性服务门面（对应 Python SDK 的 TraceAPI + ToolSDK）
  * <p>
- * 对应 Python SDK 的 TraceAPI + SessionSDK + ToolSDK。
- * <p>
- * 职责:提供链路追踪的显式 API,采集各层的 Span 数据。
- * <p>
- * 使用方式:
- * <pre>
- * // 方式1:显式 API
- * TraceContext ctx = observabilityService.startSpan("llm.call", SpanData.Kind.LLM);
- * try {
- *     // 业务逻辑
- *     observabilityService.addAttribute("model", "MiniMax-M3");
- *     observabilityService.addAttribute("tokenCount", 1500);
- * } finally {
- *     observabilityService.endSpan(SpanData.Kind.LLM, "SUCCESS");
- * }
- *
- * // 方式2:便捷方法(自动计时)
- * observabilityService.recordSpan("tool.execute", SpanData.Kind.TOOL, () -> {
- *     return toolExecutor.execute("pickQuestion", input);
- * });
- * </pre>
+ * 业务层只依赖本类，不直接接触上报细节。
+ * 所有方法内部都做 fail-open：埋点异常不会影响业务。
  */
+@Slf4j
 @Service
+@RequiredArgsConstructor
 public class ObservabilityService {
 
-    private static final Logger log = LoggerFactory.getLogger(ObservabilityService.class);
-
+    private final ObservabilityProperties properties;
     private final AsyncBatchUploader uploader;
+    private final ObjectMapper objectMapper;
 
-    public ObservabilityService(AsyncBatchUploader uploader) {
-        this.uploader = uploader;
+    // ==================== Trace / Span ====================
+
+    public TraceSpan startTrace(String name) {
+        return TraceContext.startTrace(name, "HTTP");
+    }
+
+    public TraceSpan startSpan(String name, String kind) {
+        return TraceContext.startSpan(name, kind);
+    }
+
+    public String currentTraceId() {
+        return TraceContext.currentTraceId();
     }
 
     /**
-     * 开始一个新 trace(请求入口)
+     * 结束 Span 并上报一条 trace 数据
      */
-    public TraceContext startTrace(String traceName) {
-        TraceContext ctx = TraceContext.startTrace(traceName);
-        log.debug("Trace 开始: traceId={}, name={}", ctx.getTraceId(), traceName);
-        return ctx;
-    }
-
-    /**
-     * 开始一个子 span
-     */
-    public TraceContext startSpan(String spanName, SpanData.Kind kind) {
-        TraceContext ctx = TraceContext.startSpan(spanName);
-        log.debug("Span 开始: traceId={}, spanId={}, name={}, kind={}",
-                ctx.getTraceId(), ctx.getSpanId(), spanName, kind);
-        return ctx;
-    }
-
-    /**
-     * 结束当前 span(自动计算耗时并上报)
-     */
-    public void endSpan(SpanData.Kind kind, String status) {
-        endSpan(kind, status, null);
-    }
-
-    /**
-     * 结束当前 span(带属性)
-     */
-    public void endSpan(SpanData.Kind kind, String status, Map<String, Object> attributes) {
-        TraceContext ctx = TraceContext.getCurrent();
-        if (ctx == null) {
-            log.warn("结束 span 时无上下文,跳过");
+    public void endSpan(TraceSpan span, String status, Map<String, Object> attributes) {
+        if (span == null) {
             return;
         }
-
-        long endTimeMs = System.currentTimeMillis();
-        SpanData span = SpanData.of(
-                ctx.getTraceId(),
-                ctx.getSpanId(),
-                ctx.getParentSpanId(),
-                ctx.getClass().getName(), // 简化:用类名作为 span name
-                kind.name(),
-                ctx.getStartTimeMs(),
-                endTimeMs,
-                status,
-                attributes
-        );
-
-        uploader.addSpan(span);
-        log.debug("Span 结束: spanId={}, duration={}ms, status={}",
-                ctx.getSpanId(), span.durationMs(), status);
-
-        TraceContext.end();
+        TraceContext.finish(span);
+        if (!properties.isEnabled()) {
+            return;
+        }
+        try {
+            uploader.enqueue(span.toTracePayload(System.currentTimeMillis(), status, sanitize(attributes)));
+        } catch (Exception e) {
+            log.debug("上报 trace 失败: {}", e.getMessage());
+        }
     }
 
+    // ==================== Tool ====================
+
     /**
-     * 便捷方法:记录一个 span(自动计时)
+     * 上报 tool_call 数据
      *
-     * @param name       Span 名称
-     * @param kind       Span 类型
-     * @param supplier   业务逻辑
-     * @return 业务逻辑的返回值
+     * @param status success / error
      */
-    public <T> T recordSpan(String name, SpanData.Kind kind, java.util.function.Supplier<T> supplier) {
-        TraceContext ctx = startSpan(name, kind);
+    public void recordToolCall(TraceSpan span, String toolName, String toolType,
+                               String inputData, String outputData, long durationMs,
+                               String status, String error) {
+        if (!properties.isEnabled() || span == null) {
+            return;
+        }
         try {
-            T result = supplier.get();
-            endSpan(kind, "SUCCESS");
-            return result;
+            Map<String, Object> payload = basePayload(span, "tool_call");
+            payload.put("tool_name", toolName);
+            payload.put("tool_type", toolType);
+            payload.put("input_data", truncate(inputData));
+            payload.put("output_data", truncate(outputData));
+            payload.put("duration_ms", durationMs);
+            payload.put("status", status);
+            payload.put("error", error == null ? "" : truncate(error));
+            Map<String, Object> attrs = new LinkedHashMap<>();
+            attrs.put("tool_subtype", toolType);
+            attrs.put("service", properties.getServiceName());
+            payload.put("attributes", attrs);
+            uploader.enqueue(payload);
         } catch (Exception e) {
-            Map<String, Object> attrs = new HashMap<>();
-            attrs.put("error", e.getMessage());
-            endSpan(kind, "FAILURE", attrs);
-            throw e;
+            log.debug("上报 tool_call 失败: {}", e.getMessage());
+        }
+    }
+
+    // ==================== LLM ====================
+
+    /**
+     * 上报 llm_metrics 数据
+     */
+    public void recordLlmMetrics(TraceSpan span, String model, String provider,
+                                 long prefillMs, long decodeMs, int inputTokens,
+                                 int outputTokens, double tps) {
+        if (!properties.isEnabled() || span == null) {
+            return;
+        }
+        try {
+            Map<String, Object> payload = basePayload(span, "llm_metrics");
+            payload.put("model_name", model == null ? "unknown" : model);
+            payload.put("provider", provider == null ? "" : provider);
+            payload.put("prefill_ms", prefillMs);
+            payload.put("decode_ms", decodeMs);
+            payload.put("input_tokens", inputTokens);
+            payload.put("output_tokens", outputTokens);
+            payload.put("tps", tps);
+            uploader.enqueue(payload);
+        } catch (Exception e) {
+            log.debug("上报 llm_metrics 失败: {}", e.getMessage());
         }
     }
 
     /**
-     * 添加属性到当前 span(在 endSpan 前调用)
+     * 上报 prompt / response 回放数据
      */
-    public Map<String, Object> attributes() {
-        return new HashMap<>(); // 调用方填充后传给 endSpan
+    public void recordPrompt(TraceSpan span, String model, String prompt, String response,
+                             int inputTokens, int outputTokens, long latencyMs,
+                             boolean stream, String status, String error) {
+        if (!properties.isEnabled() || span == null) {
+            return;
+        }
+        try {
+            Map<String, Object> payload = basePayload(span, "prompt");
+            payload.put("model_name", model == null ? "unknown" : model);
+            payload.put("prompt", truncate(prompt));
+            payload.put("response", truncate(response));
+            payload.put("input_tokens", inputTokens);
+            payload.put("output_tokens", outputTokens);
+            payload.put("latency_ms", latencyMs);
+            payload.put("stream", stream);
+            payload.put("status", status == null ? "success" : status);
+            payload.put("error", error == null ? "" : truncate(error));
+            uploader.enqueue(payload);
+        } catch (Exception e) {
+            log.debug("上报 prompt 失败: {}", e.getMessage());
+        }
+    }
+
+    // ==================== Session ====================
+
+    /**
+     * 上报一场面试的汇总 Session（P1 阶段使用）
+     */
+    public void recordSession(String sessionId, String traceId, String agentName,
+                              String userInput, String finalResponse, int totalSpans,
+                              int totalTokens, long durationMs, String status) {
+        if (!properties.isEnabled()) {
+            return;
+        }
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("span_type", "session");
+            payload.put("session_id", sessionId);
+            payload.put("trace_id", traceId);
+            payload.put("agent_name", agentName);
+            payload.put("user_input", truncate(userInput));
+            payload.put("final_response", truncate(finalResponse));
+            payload.put("total_spans", totalSpans);
+            payload.put("total_tokens", totalTokens);
+            payload.put("total_cost_usd", 0);
+            payload.put("duration_ms", durationMs);
+            payload.put("status", status == null ? "completed" : status);
+            uploader.enqueue(payload);
+        } catch (Exception e) {
+            log.debug("上报 session 失败: {}", e.getMessage());
+        }
+    }
+
+    // ==================== 工具方法 ====================
+
+    /**
+     * 安全序列化：失败返回字符串形式，并截断
+     */
+    public String toJson(Object value) {
+        if (value == null) {
+            return "{}";
+        }
+        try {
+            return truncate(objectMapper.writeValueAsString(value));
+        } catch (Exception e) {
+            return truncate(String.valueOf(value));
+        }
+    }
+
+    private Map<String, Object> basePayload(TraceSpan span, String spanType) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("span_type", spanType);
+        payload.put("trace_id", span.getTraceId());
+        payload.put("span_id", span.getSpanId());
+        return payload;
+    }
+
+    private Map<String, Object> sanitize(Map<String, Object> attributes) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (attributes == null) {
+            return result;
+        }
+        attributes.forEach((k, v) -> {
+            if (v == null) {
+                result.put(k, "");
+            } else if (v instanceof String || v instanceof Number || v instanceof Boolean) {
+                result.put(k, v);
+            } else {
+                result.put(k, String.valueOf(v));
+            }
+        });
+        result.putIfAbsent("service", properties.getServiceName());
+        return result;
+    }
+
+    private String truncate(String text) {
+        if (text == null) {
+            return "";
+        }
+        int max = Math.max(200, properties.getMaxTextLength());
+        return text.length() <= max ? text : text.substring(0, max) + "...(truncated)";
     }
 }

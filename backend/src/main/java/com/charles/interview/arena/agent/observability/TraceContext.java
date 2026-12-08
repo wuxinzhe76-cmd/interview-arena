@@ -1,65 +1,75 @@
 package com.charles.interview.arena.agent.observability;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.UUID;
+
 /**
- * 追踪上下文(ThreadLocal)
+ * 线程级 Trace 上下文（栈式）
  * <p>
- * 管理 trace_id/span_id/parent_span_id,贯穿一次请求的所有层。
- * 对应 Python SDK 的 TraceContext(contextvars)。
+ * 与旧实现相比：
+ * - 用 Deque 保存嵌套 Span，子 Span 结束后自动回到父 Span；
+ * - 支持一次 HTTP 请求内串起 Tool / LLM 子调用；
+ * - 请求结束时清理 ThreadLocal，避免线程池复用导致串链路。
  */
-public class TraceContext {
+public final class TraceContext {
 
-    private static final ThreadLocal<TraceContext> CONTEXT = new ThreadLocal<>();
+    private static final ThreadLocal<Deque<TraceSpan>> STACK =
+            ThreadLocal.withInitial(ArrayDeque::new);
 
-    private final String traceId;
-    private String spanId;
-    private String parentSpanId;
-    private long startTimeMs;
-
-    public TraceContext(String traceId) {
-        this.traceId = traceId;
-        this.spanId = generateId();
-        this.parentSpanId = null;
-        this.startTimeMs = System.currentTimeMillis();
+    private TraceContext() {
     }
 
-    /** 开始一个新的 trace */
-    public static TraceContext startTrace(String traceName) {
-        TraceContext ctx = new TraceContext(generateId());
-        ctx.spanId = generateId();
-        CONTEXT.set(ctx);
-        return ctx;
+    /** 开始一次根 Trace */
+    public static TraceSpan startTrace(String name, String kind) {
+        TraceSpan span = new TraceSpan(newId(), newId(), null, name, kind, System.currentTimeMillis());
+        STACK.get().push(span);
+        return span;
     }
 
-    /** 开始一个子 span */
-    public static TraceContext startSpan(String spanName) {
-        TraceContext parent = getCurrent();
-        if (parent == null) {
-            return startTrace(spanName);
+    /** 开始一个子 Span（自动挂到当前 Span 下） */
+    public static TraceSpan startSpan(String name, String kind) {
+        TraceSpan parent = current();
+        String traceId = parent != null ? parent.getTraceId() : newId();
+        String parentSpanId = parent != null ? parent.getSpanId() : null;
+        TraceSpan span = new TraceSpan(traceId, newId(), parentSpanId, name, kind, System.currentTimeMillis());
+        STACK.get().push(span);
+        return span;
+    }
+
+    /** 当前栈顶 Span */
+    public static TraceSpan current() {
+        Deque<TraceSpan> stack = STACK.get();
+        return stack.peek();
+    }
+
+    /** 当前 trace_id（没有上下文时返回 null） */
+    public static String currentTraceId() {
+        TraceSpan span = current();
+        return span != null ? span.getTraceId() : null;
+    }
+
+    /**
+     * 结束指定 Span。
+     * 从栈中移除该 Span（允许异步线程导致非严格 LIFO）。
+     */
+    public static void finish(TraceSpan span) {
+        if (span == null) {
+            return;
         }
-        TraceContext child = new TraceContext(parent.traceId);
-        child.parentSpanId = parent.spanId;
-        child.spanId = generateId();
-        CONTEXT.set(child);
-        return child;
+        Deque<TraceSpan> stack = STACK.get();
+        stack.removeLastOccurrence(span);
+        if (stack.isEmpty()) {
+            STACK.remove();
+        }
     }
 
-    /** 结束当前 span/trace */
-    public static void end() {
-        CONTEXT.remove();
+    /** 请求结束时强制清理，避免线程复用串数据 */
+    public static void clear() {
+        STACK.remove();
     }
 
-    /** 获取当前上下文 */
-    public static TraceContext getCurrent() {
-        return CONTEXT.get();
-    }
-
-    public String getTraceId() { return traceId; }
-    public String getSpanId() { return spanId; }
-    public String getParentSpanId() { return parentSpanId; }
-    public long getStartTimeMs() { return startTimeMs; }
-
-    /** 生成唯一 ID(简化版 UUID) */
-    private static String generateId() {
-        return java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+    private static String newId() {
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 16);
     }
 }

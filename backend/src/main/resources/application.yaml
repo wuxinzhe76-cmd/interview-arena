@@ -172,3 +172,13 @@ spring.cache:
     time-to-live: 30m           # 缓存默认 TTL 30 分钟
     use-key-prefix: true
     cache-names: question:detail
+
+# ==================== 可观测性 SDK（上报到 Agent-Insight Collector） ====================
+observability:
+  enabled: ${OBSERVABILITY_ENABLED:false}
+  backend-url: ${OBSERVABILITY_BACKEND_URL:http://agent-insight-backend:8000}
+  service-name: interview-arena
+  batch-size: 50
+  flush-interval-ms: 500
+  queue-capacity: 5000
+  max-text-length: 4000
