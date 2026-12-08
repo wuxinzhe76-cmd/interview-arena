@@ -38,6 +38,11 @@ jobs:
             git reset --hard origin/main
             echo "::notice::[1/4] 代码就绪 commit=$(git rev-parse --short HEAD) $(git log -1 --pretty=%s)"
 
+            echo "::notice::[诊断] MiniMax HTTP $(curl -s -o /dev/null -w '%{http_code}' -m 10 https://api.minimaxi.com || echo fail)"
+            echo "::notice::[诊断] DashScope HTTP $(curl -s -o /dev/null -w '%{http_code}' -m 10 https://dashscope.aliyuncs.com || echo fail)"
+            echo "::notice::[诊断] MINIMAX_API_KEY=$(docker compose exec -T backend sh -c 'test -n "$MINIMAX_API_KEY"' >/dev/null 2>&1 && echo set || echo missing)"
+            echo "::notice::[诊断] DASHSCOPE_API_KEY=$(docker compose exec -T backend sh -c 'test -n "$AI_DASHSCOPE_API_KEY"' >/dev/null 2>&1 && echo set || echo missing)"
+
             echo "::notice::[2/4] 开始构建镜像"
             docker compose build
             echo "::notice::[2/4] 镜像构建完成"
