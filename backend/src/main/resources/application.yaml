@@ -154,11 +154,11 @@ interview:
 
   # ==================== LLM 模块配置 ====================
   llm:
-    primary:                    # 主模型（面试/RAG 日常使用）
-      model: ${MINIMAX_CHAT_MODEL:MiniMax-M3}
+    primary:                    # 主模型（DashScope qwen-plus）
+      model: ${PRIMARY_CHAT_MODEL:qwen-plus}
       temperature: 0.7
     fallback:                   # 备用模型（主模型故障时降级）
-      model: ${MINIMAX_FALLBACK_MODEL:abab6.5s-chat}
+      model: ${FALLBACK_CHAT_MODEL:qwen-turbo}
       temperature: 0.3
     budget:                     # Token 预算三级控制
       global: 100000            # 全局预算（所有会话共享）

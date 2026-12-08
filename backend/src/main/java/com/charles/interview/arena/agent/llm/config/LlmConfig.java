@@ -34,15 +34,16 @@ public class LlmConfig {
     private final PromptManager promptManager;
 
     /**
-     * 将 OpenAI ChatModel（MiniMax）标记为 @Primary
+     * 将 DashScope ChatModel（通义千问）标记为 @Primary
      * <p>
-     * 两个 starter 共存时，Spring 会找到 dashscopeChatModel 和 openAiChatModel 两个 ChatModel，
-     * 标记 openAiChatModel 为 @Primary，让 ChatClient.Builder 使用 MiniMax 而非 DashScope。
+     * 两个 starter 共存时，Spring 会找到 dashscopeChatModel 和 openAiChatModel 两个 ChatModel。
+     * MiniMax 账户余额不足（HTTP 402），主模型切换到 DashScope qwen-plus；
+     * OpenAI/MiniMax 配置保留，便于后续切换或作为备用通道。
      */
     @Bean
     @Primary
-    public ChatModel primaryChatModel(@Qualifier("openAiChatModel") ChatModel openAiChatModel) {
-        return openAiChatModel;
+    public ChatModel primaryChatModel(@Qualifier("dashscopeChatModel") ChatModel dashscopeChatModel) {
+        return dashscopeChatModel;
     }
 
     // ==================== 1. 面试用 ChatClient ====================
