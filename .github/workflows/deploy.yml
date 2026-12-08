@@ -88,8 +88,8 @@ jobs:
               echo "::warning::服务已启动，但依赖存在降级项，请查看上面的健康检查详情"
             fi
 
-            LOGS=$(docker compose logs --tail=200 backend 2>&1 | { grep -iE 'ERROR|Exception|Caused by' || true; } | tail -n 12 | tr '\n' '|')
-            echo "::notice::[诊断] 后端错误日志=$LOGS"
+            LOGS=$(docker compose logs --tail=200 backend 2>&1 | { grep -iE 'ERROR|Exception|Caused by' || true; } | tail -n 8 | tr '\n' '|')
+            echo "::error::BACKEND_LOG $LOGS"
 
             docker image prune -f
             echo "::notice::部署完成 $(date)"
