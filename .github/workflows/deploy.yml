@@ -100,7 +100,7 @@ jobs:
             RAG_RESP=$(curl -s -m 90 -X POST http://127.0.0.1/api/rag/chat -H 'Content-Type: application/json' -H "Authorization: $TOKEN" -d '{"message":"What is Redis persistence?"}')
             echo "::error::RAG_RESP=$RAG_RESP"
             sleep 2
-            TAIL=$(docker compose logs --tail=80 backend 2>&1 | tail -n 30 | tr '\n' '|')
+            TAIL=$(docker compose logs --tail=150 backend 2>&1 | tail -n 120 | tr '\n' '|')
             echo "::error::BACKEND_TAIL=$TAIL"
 
             docker image prune -f
