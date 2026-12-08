@@ -72,12 +72,31 @@ public class HybridRetriever implements KnowledgeRetriever {
         if (filterExpression != null && !filterExpression.isBlank()) {
             searchBuilder.filterExpression(filterExpression);
         }
-        List<Document> vectorResults = vectorStore.similaritySearch(searchBuilder.build());
-        log.info("向量检索命中 {} 条（filter={}）", vectorResults.size(), filterExpression);
+        List<Document> vectorResults;
+        try {
+            vectorResults = vectorStore.similaritySearch(searchBuilder.build());
+            log.info("向量检索命中 {} 条（filter={}）", vectorResults.size(), filterExpression);
+        } catch (Exception e) {
+            // 向量库不可用时不阻断问答，降级为纯 BM25
+            log.warn("向量检索失败，降级为纯 BM25：{}", e.getMessage());
+            vectorResults = List.of();
+        }
 
         // 2. BM25 检索 Top-20（关键词匹配，支持 category 过滤）
-        List<Document> bm25Results = bm25Retriever.retrieve(query, BM25_TOP_K, filterExpression);
-        log.info("BM25 检索命中 {} 条（filter={}）", bm25Results.size(), filterExpression);
+        List<Document> bm25Results;
+        try {
+            bm25Results = bm25Retriever.retrieve(query, BM25_TOP_K, filterExpression);
+            log.info("BM25 检索命中 {} 条（filter={}）", bm25Results.size(), filterExpression);
+        } catch (Exception e) {
+            // ES 索引缺失/不可用时不阻断问答，降级为纯向量检索
+            log.warn("BM25 检索失败，降级为纯向量检索：{}", e.getMessage());
+            bm25Results = List.of();
+        }
+
+        if (vectorResults.isEmpty() && bm25Results.isEmpty()) {
+            log.warn("混合检索两路均无结果：query='{}'", query);
+            return List.of();
+        }
 
         // 3. RRF 融合
         List<Document> fused = rrfFuse(vectorResults, bm25Results, FINAL_TOP_K);
