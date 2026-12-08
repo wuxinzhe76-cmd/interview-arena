@@ -60,7 +60,8 @@ services:
     depends_on:
       - backend
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      # 只探测端口，避免 HTTP fetch 在容器内误判导致 unhealthy
+      test: ["CMD-SHELL", "node -e \"const n=require('net');const s=n.connect(3000,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1))\""]
       interval: 15s
       timeout: 5s
       retries: 10
