@@ -44,7 +44,9 @@ jobs:
 
             echo "::notice::[3/4] 启动/重建服务"
             docker compose up -d --remove-orphans
-            echo "::notice::[3/4] 容器已启动"
+            # nginx 配置是 bind mount，容器不重建时不会自动加载新配置，必须显式 reload
+            docker compose exec -T nginx nginx -s reload
+            echo "::notice::[3/4] 容器已启动，Nginx 配置已重载"
 
             echo "::notice::[4/4] 健康检查（最多等待 200s）"
             HEALTH_OK=0
