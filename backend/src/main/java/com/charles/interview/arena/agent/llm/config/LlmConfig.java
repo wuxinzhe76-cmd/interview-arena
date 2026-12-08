@@ -34,16 +34,17 @@ public class LlmConfig {
     private final PromptManager promptManager;
 
     /**
-     * 将 DashScope ChatModel（通义千问）标记为 @Primary
+     * 使用 Spring AI OpenAI 协议客户端作为 @Primary ChatModel
      * <p>
-     * 两个 starter 共存时，Spring 会找到 dashscopeChatModel 和 openAiChatModel 两个 ChatModel。
-     * MiniMax 账户余额不足（HTTP 402），主模型切换到 DashScope qwen-plus；
-     * OpenAI/MiniMax 配置保留，便于后续切换或作为备用通道。
+     * 该客户端通过 OpenAI 兼容协议指向 DashScope（qwen-plus），
+     * 避免 Spring AI Alibaba 1.0.0.2 与 Spring AI 1.1.2 的二进制不兼容问题
+     * （DashScopeChatModel 会触发 AssistantMessage 构造函数的 NoSuchMethodError）。
+     * MiniMax 账户余额不足（HTTP 402），不再作为主模型。
      */
     @Bean
     @Primary
-    public ChatModel primaryChatModel(@Qualifier("dashscopeChatModel") ChatModel dashscopeChatModel) {
-        return dashscopeChatModel;
+    public ChatModel primaryChatModel(@Qualifier("openAiChatModel") ChatModel openAiChatModel) {
+        return openAiChatModel;
     }
 
     // ==================== 1. 面试用 ChatClient ====================

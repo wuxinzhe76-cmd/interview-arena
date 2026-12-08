@@ -68,14 +68,14 @@ spring:
 
   # ==================== Spring AI 配置 ====================
   ai:
-    # === OpenAI 兼容（MiniMax Chat） ===
+    # === OpenAI 兼容协议（指向 DashScope 兼容端点，主模型 qwen-plus） ===
     openai:
-      api-key: ${MINIMAX_API_KEY}          # 顶层 API key（所有 OpenAI 子模块共用）
+      api-key: ${AI_DASHSCOPE_API_KEY}
       chat:
-        base-url: ${MINIMAX_BASE_URL:https://api.minimaxi.com}
-        api-key: ${MINIMAX_API_KEY}
+        base-url: ${PRIMARY_LLM_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode}
+        api-key: ${AI_DASHSCOPE_API_KEY}
         options:
-          model: ${MINIMAX_CHAT_MODEL:MiniMax-M3}
+          model: ${PRIMARY_CHAT_MODEL:qwen-plus}
           temperature: 0.7
 
     # === DashScope（通义千问 Embedding + Rerank） ===
