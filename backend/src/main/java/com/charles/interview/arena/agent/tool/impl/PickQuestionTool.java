@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Component;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -103,7 +104,21 @@ public class PickQuestionTool implements com.charles.interview.arena.agent.tool.
         }
 
         log.info("抽题成功: questionId={}, title={}, isFirst={}", question.getId(), question.getTitle(), isFirst);
-        return ToolResult.success(question);
+        return ToolResult.success(withoutAnswer(question));
+    }
+
+    /**
+     * 抽题结果不返回参考答案。
+     * <p>
+     * 该工具只负责“选题/换题”，参考答案对选题没有作用；
+     * 而 ReAct 会把工具结果回灌进下一轮 Prompt，返回完整答案会增加答案泄露风险。
+     * 评估阶段需要的答案由 getQuestionDetail 单独提供（并配合泄露检测）。
+     */
+    private Question withoutAnswer(Question question) {
+        Question safe = new Question();
+        BeanUtils.copyProperties(question, safe);
+        safe.setAnswer(null);
+        return safe;
     }
 
     /**

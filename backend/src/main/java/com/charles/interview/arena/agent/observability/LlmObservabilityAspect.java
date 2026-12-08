@@ -90,12 +90,25 @@ public class LlmObservabilityAspect {
         }
     }
 
+    /**
+     * 提取完整 Prompt：System + User。
+     * <p>
+     * 面试场景的题目信息（抽题结果）放在 System Prompt 里，
+     * 只记录 User Message 会丢失【当前题目信息】，因此两者都要记录。
+     */
     private String extractPrompt(Prompt prompt) {
         if (prompt == null) {
             return "";
         }
+        StringBuilder sb = new StringBuilder();
+        if (prompt.getSystemMessage() != null && prompt.getSystemMessage().getText() != null) {
+            sb.append("[SYSTEM]\n").append(prompt.getSystemMessage().getText()).append("\n\n");
+        }
         if (prompt.getUserMessage() != null && prompt.getUserMessage().getText() != null) {
-            return prompt.getUserMessage().getText();
+            sb.append("[USER]\n").append(prompt.getUserMessage().getText());
+        }
+        if (sb.length() > 0) {
+            return sb.toString();
         }
         return prompt.getContents() != null ? prompt.getContents() : "";
     }

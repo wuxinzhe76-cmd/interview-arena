@@ -1,5 +1,6 @@
 package com.charles.interview.arena.model.entity;
 
+import java.io.Serializable;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -16,7 +17,9 @@ import lombok.Data;
 
 @Data
 @TableName(value = "question", autoResultMap = true)
-public class Question {
+public class Question implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     /**
      * 主键ID(自增)

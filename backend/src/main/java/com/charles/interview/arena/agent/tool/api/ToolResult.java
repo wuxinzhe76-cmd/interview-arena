@@ -1,5 +1,7 @@
 package com.charles.interview.arena.agent.tool.api;
 
+import java.io.Serializable;
+
 import com.charles.interview.arena.agent.perception.model.TrustLevel;
 
 import lombok.AllArgsConstructor;
@@ -12,10 +14,15 @@ import lombok.Data;
  * <p>
  * 安全设计:所有工具返回默认标记为 UNTRUSTED(防间接注入)。
  * ToolResultSanitizer 在 ToolExecutor 中对返回结果做沙箱化处理。
+ * <p>
+ * 实现 Serializable：@Cacheable 的 Redis 缓存默认使用 JDK 序列化，
+ * 不可序列化会导致缓存写入失败（getQuestionDetail 报 "Cannot serialize"）。
  */
 @Data
 @AllArgsConstructor
-public class ToolResult {
+public class ToolResult implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     /** 是否成功 */
     private boolean success;
