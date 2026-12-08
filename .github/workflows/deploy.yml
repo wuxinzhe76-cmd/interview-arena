@@ -72,6 +72,9 @@ jobs:
             echo "::notice::[2/4] 镜像构建完成"
 
             echo "::notice::[3/4] 启动/重建服务"
+            for c in agent-insight-kafka agent-insight-clickhouse agent-insight-dashboard; do
+              docker rm -f "$c" >/dev/null 2>&1 || true
+            done
             if ! docker compose up -d --remove-orphans > /tmp/agent-up.log 2>&1; then
               echo "::error::UP_FAILED $(tail -n 30 /tmp/agent-up.log | tr '\n' '|')"
               exit 1
