@@ -47,6 +47,11 @@ jobs:
             KEY=$(docker compose exec -T backend printenv MINIMAX_API_KEY | tr -d '\r')
             CHAT=$(curl -sS -m 30 -o /dev/null -w '%{http_code} %{time_total}s' https://api.minimaxi.com/v1/chat/completions -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{"model":"MiniMax-M3","messages":[{"role":"user","content":"hi"}],"max_tokens":8}' || echo fail)
             echo "::notice::[诊断] MiniMax chat HTTP=$CHAT"
+            DKEY=$(docker compose exec -T backend printenv AI_DASHSCOPE_API_KEY | tr -d '\r')
+            DCHAT=$(curl -sS -m 30 -o /dev/null -w '%{http_code} %{time_total}s' https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions -H "Authorization: Bearer $DKEY" -H 'Content-Type: application/json' -d '{"model":"qwen-plus","messages":[{"role":"user","content":"hi"}],"max_tokens":8}' || echo fail)
+            echo "::notice::[诊断] DashScope chat HTTP=$DCHAT"
+            DEMB=$(curl -sS -m 30 -o /dev/null -w '%{http_code} %{time_total}s' https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings -H "Authorization: Bearer $DKEY" -H 'Content-Type: application/json' -d '{"model":"text-embedding-v3","input":["hello"]}' || echo fail)
+            echo "::notice::[诊断] DashScope embedding HTTP=$DEMB"
 
             echo "::notice::[2/4] 开始构建镜像"
             docker compose build
@@ -82,6 +87,9 @@ jobs:
             if ! grep -q '"status":"ok"' /tmp/interview-health.json; then
               echo "::warning::服务已启动，但依赖存在降级项，请查看上面的健康检查详情"
             fi
+
+            LOGS=$(docker compose logs --tail=200 backend 2>&1 | { grep -iE 'ERROR|Exception|Caused by' || true; } | tail -n 12 | tr '\n' '|')
+            echo "::notice::[诊断] 后端错误日志=$LOGS"
 
             docker image prune -f
             echo "::notice::部署完成 $(date)"
