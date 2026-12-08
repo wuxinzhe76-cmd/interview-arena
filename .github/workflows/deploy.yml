@@ -1,9 +1,15 @@
 name: Deploy to Server
 
-# 触发条件:push 到 main 分支
+# 触发条件:push 到 main 分支,或手动触发
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+
+# 同一时间只允许一个部署任务，避免并发构建把服务器打满
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -21,12 +27,45 @@ jobs:
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           command_timeout: 30m
+          script_stop: true
           script: |
             set -e
             cd /root/interview-arena
-            git pull origin main
-            docker compose down
+
+            echo "== 1. 同步代码（强制对齐远程，避免服务器本地改动导致 git pull 冲突） =="
+            git fetch origin main
+            git reset --hard origin/main
+            echo "当前提交: $(git rev-parse --short HEAD) $(git log -1 --pretty=%s)"
+
+            echo "== 2. 构建镜像（构建成功后再替换容器，减少停机窗口） =="
             docker compose build
-            docker compose up -d
+
+            echo "== 3. 启动/重建服务 =="
+            docker compose up -d --remove-orphans
+
+            echo "== 4. 健康检查（最多等待 200s） =="
+            HEALTH_OK=0
+            for i in $(seq 1 40); do
+              if curl -fsS http://127.0.0.1/api/health > /tmp/interview-health.json; then
+                echo "健康检查通过:"
+                cat /tmp/interview-health.json
+                HEALTH_OK=1
+                break
+              fi
+              echo "等待服务就绪... ($i/40)"
+              sleep 5
+            done
+
+            if [ "$HEALTH_OK" -ne 1 ]; then
+              echo "::error::健康检查失败，输出最近日志"
+              docker compose ps
+              docker compose logs --tail=100 backend frontend nginx
+              exit 1
+            fi
+
+            if ! grep -q '"status":"ok"' /tmp/interview-health.json; then
+              echo "::warning::服务已启动，但依赖存在降级项，请查看上面的健康检查详情"
+            fi
+
             docker image prune -f
             echo "部署完成: $(date)"

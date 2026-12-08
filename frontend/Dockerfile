@@ -11,6 +11,9 @@ RUN npm install
 
 # 第二阶段:构建
 FROM node:20-alpine AS builder
+# 构建时注入后端地址（rewrites 在构建期固化），默认直连后端容器
+ARG BACKEND_INTERNAL_URL=http://backend:8080
+ENV BACKEND_INTERNAL_URL=${BACKEND_INTERNAL_URL}
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .

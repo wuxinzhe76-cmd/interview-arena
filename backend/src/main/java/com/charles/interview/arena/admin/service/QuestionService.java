@@ -1,5 +1,7 @@
 package com.charles.interview.arena.admin.service;
 
+import java.util.List;
+
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.charles.interview.arena.model.dto.QuestionAddDTO;
@@ -39,4 +41,12 @@ public interface QuestionService extends IService<Question> {
      * @param userId 当前用户ID(可为空)
      */
     Page<QuestionVO> listQuestionVOByPage(QuestionQueryDTO dto, Long userId);
+
+    /**
+     * 标题前缀匹配（搜索栏 autocomplete 的 MySQL 降级实现）
+     *
+     * @param prefix 标题前缀
+     * @param limit  返回数量上限
+     */
+    List<String> suggestTitles(String prefix, int limit);
 }

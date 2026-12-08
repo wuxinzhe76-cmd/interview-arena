@@ -47,6 +47,13 @@ spring:
     restart:
       enabled: true
 
+  # ==================== HTTP 客户端超时（LLM / Embedding 外部调用） ====================
+  # 模型接口无响应时最多等待 45s，随后进入降级逻辑，避免请求长时间悬挂
+  http:
+    client:
+      connect-timeout: 10s
+      read-timeout: 45s
+
   # ==================== Elasticsearch（BM25 关键词检索 + 倒排索引） ====================
   elasticsearch:
     uris: http://117.72.62.12:9200
@@ -156,7 +163,7 @@ interview:
     budget:                     # Token 预算三级控制
       global: 100000            # 全局预算（所有会话共享）
       session: 20000            # 单会话预算
-      round: 5000               # 单轮对话预算
+      round: 15000              # 单轮对话预算（ReAct 循环含多步思考，需预留足够预算）
 
 # ==================== Spring Cache 配置（Redis 缓存，P1 高并发防护） ====================
 spring.cache:

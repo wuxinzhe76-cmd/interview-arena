@@ -44,8 +44,11 @@ export default function InterviewPage() {
     setLoading(true);
     setError('');
     try {
+      console.log('[Interview] starting interview, mode=', mode);
       const res = await interviewApi.start({ mode, bankId });
+      console.log('[Interview] start response:', JSON.stringify(res));
       if (res.code === 0 && res.data) {
+        console.log('[Interview] start success, sessionId=', res.data.sessionId, 'openingQuestion=', res.data.openingQuestion);
         setSessionId(res.data.sessionId);
         setMessages([{ role: 'interviewer', content: res.data.openingQuestion }]);
         setPhase('interview');
@@ -53,6 +56,7 @@ export default function InterviewPage() {
         setError(res.message || '启动面试失败');
       }
     } catch (e: any) {
+      console.error('[Interview] start error:', e);
       setError(e.message || '网络错误');
     } finally {
       setLoading(false);

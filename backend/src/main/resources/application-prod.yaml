@@ -34,6 +34,13 @@ spring:
     restart:
       enabled: false
 
+  # ==================== HTTP 客户端超时（LLM / Embedding 外部调用） ====================
+  # 避免模型接口无响应时请求悬挂 ~120s，导致 Nginx 60s 超时返回 504
+  http:
+    client:
+      connect-timeout: 10s
+      read-timeout: 45s
+
   # ==================== Elasticsearch ====================
   elasticsearch:
     uris: http://${ES_HOST:host.docker.internal}:9200
@@ -137,7 +144,7 @@ interview:
     budget:                     # Token 预算三级控制
       global: 100000            # 全局预算（所有会话共享）
       session: 20000            # 单会话预算
-      round: 5000               # 单轮对话预算
+      round: 15000              # 单轮对话预算（ReAct 循环含多步思考，需预留足够预算）
 
 # ==================== Spring Cache 配置（Redis 缓存，P1 高并发防护） ====================
 spring.cache:

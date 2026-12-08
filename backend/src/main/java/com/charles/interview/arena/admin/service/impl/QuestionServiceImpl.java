@@ -122,6 +122,22 @@ public class QuestionServiceImpl extends ServiceImpl<QuestionMapper, Question> i
         return voPage;
     }
 
+    @Override
+    public List<String> suggestTitles(String prefix, int limit) {
+        if (prefix == null || prefix.isBlank()) {
+            return List.of();
+        }
+        int safeLimit = Math.max(1, Math.min(limit, 20));
+        return this.lambdaQuery()
+                .select(Question::getTitle)
+                .likeRight(Question::getTitle, prefix.trim())
+                .last("LIMIT " + safeLimit)
+                .list()
+                .stream()
+                .map(Question::getTitle)
+                .collect(Collectors.toList());
+    }
+
     /**
      * 批量填充当前用户对题目的掌握信息（复习次数 + 是否已掌握）
      */

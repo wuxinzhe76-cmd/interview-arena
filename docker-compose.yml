@@ -1,11 +1,23 @@
 services:
   # ===== 后端 =====
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      args:
+        # 代理默认留空：服务器构建时不需要代理；本机构建可显式传 HTTP_PROXY 覆盖
+        - HTTP_PROXY=${HTTP_PROXY:-}
+        - HTTPS_PROXY=${HTTPS_PROXY:-}
     container_name: interview-backend
     restart: always
     expose:
       - "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/health || exit 1"]
+      interval: 15s
+      # 健康检查会探测 ES（连接超时 5s），这里给足 15s，避免依赖降级时容器被误判为不健康
+      timeout: 15s
+      retries: 10
+      start_period: 90s
     environment:
       - SPRING_PROFILES_ACTIVE=prod
       - MYSQL_HOST=mysql
@@ -27,11 +39,26 @@ services:
 
   # ===== 前端 =====
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        - HTTP_PROXY=${HTTP_PROXY:-}
+        - HTTPS_PROXY=${HTTPS_PROXY:-}
+        - BACKEND_INTERNAL_URL=http://backend:8080
     container_name: interview-frontend
     restart: always
+    environment:
+      # Next.js rewrite 直连后端容器，避免绕回公网 Nginx 多一跳
+      - BACKEND_INTERNAL_URL=http://backend:8080
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
     networks:
       - interview-net
 
@@ -45,8 +72,10 @@ services:
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
-      - frontend
-      - backend
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
     networks:
       - interview-net
 

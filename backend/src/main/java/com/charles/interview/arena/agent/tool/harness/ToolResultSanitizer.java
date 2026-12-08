@@ -62,7 +62,14 @@ public class ToolResultSanitizer {
             return result;
         }
 
-        String content = String.valueOf(result.getData());
+        // 非字符串对象(如 Question 实体)保持原类型,避免 String.valueOf 后 setData 导致下游 ClassCastException。
+        // 注入/脱敏/截断仅针对字符串类型的工具返回(如网页内容、搜索文本)。
+        if (!(result.getData() instanceof String)) {
+            result.setTrustLevel(TrustLevel.UNTRUSTED);
+            return result;
+        }
+
+        String content = (String) result.getData();
         boolean modified = false;
 
         // 1. 大小限制
