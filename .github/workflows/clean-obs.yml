@@ -1,0 +1,26 @@
+name: Clean Observability Data
+
+# 一次性清库工作流：push 到 clean-obs 分支时触发
+on:
+  push:
+    branches: [clean-obs]
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Truncate ClickHouse tables
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          command_timeout: 5m
+          script: |
+            set -e
+            for t in agent_traces llm_metrics prompt_logs tool_calls sessions model_stats_daily tool_stats; do
+              docker exec agent-insight-clickhouse clickhouse-client -q "TRUNCATE TABLE IF EXISTS $t"
+            done
+            echo "::notice::可观测数据已清空，当前行数："
+            docker exec agent-insight-clickhouse clickhouse-client -q \
+              "SELECT 'traces' AS t, count() AS c FROM agent_traces UNION ALL SELECT 'prompts', count() FROM prompt_logs UNION ALL SELECT 'tool_calls', count() FROM tool_calls UNION ALL SELECT 'metrics', count() FROM llm_metrics FORMAT PrettyCompact"
