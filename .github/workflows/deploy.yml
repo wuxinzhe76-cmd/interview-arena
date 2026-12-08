@@ -79,6 +79,43 @@ jobs:
             docker compose exec -T nginx nginx -t
             echo "::notice::[3/4] 容器已启动，Nginx 已重建并校验配置"
 
+            echo "::notice::[3.5/4] 安装并启动宿主机 Collector"
+            python3 -m venv /root/agent-insight-venv >/tmp/agent-venv.log 2>&1 || true
+            if [ -x /root/agent-insight-venv/bin/pip ]; then
+              AGENT_PIP=/root/agent-insight-venv/bin/pip
+              AGENT_PY=/root/agent-insight-venv/bin/python
+            else
+              AGENT_PIP="python3 -m pip --break-system-packages"
+              AGENT_PY=/usr/bin/python3
+            fi
+            $AGENT_PIP install -q -r /root/agent-observability/backend/requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple || echo "::warning::Collector 依赖安装失败"
+            printf '%s\n' '#!/bin/bash' 'cd /root/agent-observability/backend' "exec ${AGENT_PY} -m uvicorn app.main:app --host 0.0.0.0 --port 8000" > /root/agent-insight-collector.sh
+            chmod +x /root/agent-insight-collector.sh
+            printf '%s\n' \
+              '[Unit]' \
+              'Description=Agent-Insight Collector' \
+              'After=network.target docker.service' \
+              '' \
+              '[Service]' \
+              'Environment=KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9092' \
+              'Environment=CLICKHOUSE_HOST=127.0.0.1' \
+              'Environment=CLICKHOUSE_PORT=9000' \
+              'ExecStart=/root/agent-insight-collector.sh' \
+              'Restart=always' \
+              'RestartSec=5' \
+              '' \
+              '[Install]' \
+              'WantedBy=multi-user.target' > /etc/systemd/system/agent-insight-collector.service
+            systemctl daemon-reload
+            systemctl enable agent-insight-collector >/dev/null 2>&1 || true
+            systemctl restart agent-insight-collector || true
+            sleep 6
+            if systemctl is-active --quiet agent-insight-collector; then
+              echo "::notice::Collector 已启动"
+            else
+              echo "::warning::Collector 未启动: $(journalctl -u agent-insight-collector -n 8 --no-pager | tr '\n' '|')"
+            fi
+
             echo "::notice::[4/4] 健康检查（最多等待 300s）"
             HEALTH_OK=0
             for i in $(seq 1 60); do

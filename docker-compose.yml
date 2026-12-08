@@ -35,9 +35,11 @@ services:
       - SPRING_KAFKA_ADMIN_AUTO_CREATE=false
       # 避免 JVM 优先走 IPv6（部分云服务器 IPv6 黑洞会导致 HTTPS 请求挂到超时）
       - JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true
-      # 可观测性：上报到同网络的 Agent-Insight Collector
+      # 可观测性：上报到宿主机上的 Agent-Insight Collector
       - OBSERVABILITY_ENABLED=true
-      - OBSERVABILITY_BACKEND_URL=http://agent-insight-backend:8000
+      - OBSERVABILITY_BACKEND_URL=http://host.docker.internal:8000
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks:
       - interview-net
       - infra-net
@@ -78,6 +80,8 @@ services:
     depends_on:
       - frontend
       - backend
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks:
       - interview-net
 
@@ -92,7 +96,7 @@ services:
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@agent-insight-kafka:9094
       KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9094
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://agent-insight-kafka:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://127.0.0.1:9092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
@@ -101,6 +105,8 @@ services:
       KAFKA_LOG_DIRS: /var/lib/kafka/data
       CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
       KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    ports:
+      - "127.0.0.1:9092:9092"
     volumes:
       - agent-kafka-data:/var/lib/kafka/data
     networks:
@@ -111,25 +117,11 @@ services:
     container_name: agent-insight-clickhouse
     restart: always
     mem_limit: 2g
+    ports:
+      - "127.0.0.1:9000:9000"
     volumes:
       - ../agent-observability/docker/clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - agent-clickhouse-data:/var/lib/clickhouse
-    networks:
-      - interview-net
-
-  agent-insight-backend:
-    build:
-      context: ../agent-observability/backend
-    container_name: agent-insight-backend
-    restart: always
-    mem_limit: 512m
-    environment:
-      - KAFKA_BOOTSTRAP_SERVERS=agent-insight-kafka:9092
-      - CLICKHOUSE_HOST=agent-insight-clickhouse
-      - CLICKHOUSE_PORT=9000
-    depends_on:
-      - agent-insight-kafka
-      - agent-insight-clickhouse
     networks:
       - interview-net
 
