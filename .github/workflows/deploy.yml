@@ -102,6 +102,8 @@ jobs:
             sleep 2
             TAIL=$(docker compose logs --tail=150 backend 2>&1 | tail -n 120 | tr '\n' '|')
             echo "::error::BACKEND_TAIL=$TAIL"
+            ERRMSG=$(docker compose logs --tail=300 backend 2>&1 | grep -E "ERROR|Caused by:" | tail -n 10 | cut -c1-400 | tr '\n' '|')
+            echo "::error::ERRMSG=$ERRMSG"
 
             docker image prune -f
             echo "::notice::部署完成 $(date)"
