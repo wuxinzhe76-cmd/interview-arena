@@ -1,15 +1,32 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useUserStore } from '@/store/user';
-import { userApi } from '@/lib/api';
-import { Brain, Code2, LogOut, User } from 'lucide-react';
+import { userApi, memoryApi } from '@/lib/api';
+import { Brain, Code2, LogOut, User, CalendarClock } from 'lucide-react';
 
 export function Navbar() {
   const { user, accessToken, logout, loadFromStorage } = useUserStore();
   const router = useRouter();
+  const [reviewBadge, setReviewBadge] = useState(false);
+
+  // 复习红点：登录后每 60s 轮询提醒标记与到期数
+  useEffect(() => {
+    if (!accessToken) {
+      setReviewBadge(false);
+      return;
+    }
+    const check = () => {
+      memoryApi.reminder()
+        .then((res) => setReviewBadge(res.data.pending || res.data.dueCount > 0))
+        .catch(() => {});
+    };
+    check();
+    const timer = setInterval(check, 60000);
+    return () => clearInterval(timer);
+  }, [accessToken]);
 
   // 首次加载:从 localStorage 恢复登录状态
   useEffect(() => {
@@ -74,6 +91,16 @@ export function Navbar() {
           >
             <Brain className="w-3.5 h-3.5" />
             AI 面试
+          </Link>
+          <Link
+            href="/review"
+            className="relative flex items-center gap-1 text-sm font-medium text-ink/70 hover:text-ink transition-colors"
+          >
+            <CalendarClock className="w-3.5 h-3.5" />
+            复习中心
+            {reviewBadge && (
+              <span className="absolute -top-1 -right-2 w-2 h-2 rounded-full bg-red-500" />
+            )}
           </Link>
 
           {accessToken ? (

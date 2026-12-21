@@ -11,9 +11,9 @@
 2. **实现某层时**:只读该层对应的 `0N-<mechanism>.md` 详细文档
 3. **写代码前**:读 `10-architecture-planning.md` 和 `11-code-conventions.md`
 4. **写测试时**:读 `12-testing-strategy.md`
-5. **迁移时**:读 `09-migration-plan.md` 的对应阶段
-6. **前端修改**:读 `13-frontend-modifications.md`
-7. **最终测试**:读 `14-final-testing.md`
+5. **前端修改**:读 `13-frontend-modifications.md`
+6. **最终测试**:读 `14-final-testing.md`
+7. **产品方向与当前迭代**:读 `docs/产品演进规划.md`(唯一权威规划)
 
 **不要一次性读完所有文档**,按需加载,节省上下文。
 
@@ -57,13 +57,12 @@
 
 | 文档 | 内容 | 何时读 |
 |------|------|--------|
-| `09-migration-plan.md` | 迁移计划(6阶段+完整目录结构) | 迁移时 |
 | `13-frontend-modifications.md` | 前端修改规划 | 改前端时 |
 | `14-final-testing.md` | 最终测试与联调计划 | 最终测试时 |
 
 ---
 
-## 三、新目录结构速览(完整版见 09-migration-plan.md)
+## 三、新目录结构速览(以 backend/src/main/java/com/charles/interview/arena/agent/ 实际代码为准)
 
 ```
 agent/

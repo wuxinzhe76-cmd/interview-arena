@@ -1069,7 +1069,7 @@ private boolean checkPingPongPattern() {
 ### 总览
 
 ```
-Step 1：理解项目全貌（读 blueprint.md）
+Step 1：理解项目全貌（读 docs/产品演进规划.md + .agent/00-architecture-overview.md）
   ↓
 Step 2：理解两个 Agent 入口（Controller -> Service 调用链）
   ↓
@@ -1092,7 +1092,7 @@ Step 9：背诵面试回答模板
 
 | 看什么 | 文件路径 |
 |-------|---------|
-| 项目蓝图 | `docs/blueprint.md`（重点看 §5.4 AI 面试模块、§5.4.5 记忆分层） |
+| 产品规划 | `docs/产品演进规划.md`（当前唯一权威规划；旧 blueprint.md 已删除） |
 
 **关联八股**：Day04 全部（Agent 基础概念）、Day05 全部（Harness 工程化）
 

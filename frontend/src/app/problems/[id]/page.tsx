@@ -5,7 +5,10 @@ import { useParams, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { questionApi, judgeApi } from '@/lib/api';
+import { questionApi, judgeApi, memoryApi } from '@/lib/api';
+import { useUserStore } from '@/store/user';
+import { AnswerPanel } from '@/components/problem/AnswerPanel';
+import { SubmissionHistory } from '@/components/problem/SubmissionHistory';
 import type { QuestionVO, SubmissionVO } from '@/types';
 import { Play, Loader2, CheckCircle, XCircle, Clock, AlertCircle, Eye, EyeOff, Circle } from 'lucide-react';
 
@@ -48,6 +51,18 @@ export default function ProblemDetailPage() {
   const [mastered, setMastered] = useState(false);
   const [reviewCount, setReviewCount] = useState(0);
   const [masteryLoading, setMasteryLoading] = useState(false);
+  const { accessToken } = useUserStore();
+
+  // 浏览心跳（弱信号）：登录 + 八股题时，每 15s 上报真实停留秒数，页面可见才计
+  useEffect(() => {
+    if (!accessToken || !question || question.type === 'PROGRAMMING') return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        memoryApi.heartbeat(questionId, 15).catch(() => {});
+      }
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [accessToken, question, questionId]);
 
   // 加载题目 + 查询掌握状态/复习次数
   useEffect(() => {
@@ -73,12 +88,9 @@ export default function ProblemDetailPage() {
         await questionApi.unmarkMastery(questionId);
         setMastered(false);
       } else {
-        await questionApi.markMastery(questionId);
+        // 走记忆信号入口：建 FSRS 卡 + 1 天内首次验证复习（后端同时 upsert 旧掌握标记）
+        await memoryApi.memorized(questionId);
         setMastered(true);
-        // 首次标记时后端会初始化 reviewCount=1，本地同步兜底
-        if (reviewCount <= 0) {
-          setReviewCount(1);
-        }
       }
     } catch (err) {
       console.error(err);
@@ -87,18 +99,16 @@ export default function ProblemDetailPage() {
     }
   };
 
-  // 查看参考答案：每次点击计为一次复习
-  const handleToggleAnswer = async () => {
-    const willShow = !showAnswer;
-    if (willShow) {
-      try {
-        const res = await questionApi.addReviewCount(questionId);
-        setReviewCount(res.data || reviewCount + 1);
-      } catch {
-        // 未登录时不阻断查看答案
-      }
-    }
-    setShowAnswer(willShow);
+  // 查看参考答案不再计数（2026-12-14 改：复习次数 = 提交答案次数，由后端流水统计）
+  const handleToggleAnswer = () => {
+    setShowAnswer(!showAnswer);
+  };
+
+  // 提交答案成功：复习次数 +1，历史作答面板刷新
+  const [historyRefresh, setHistoryRefresh] = useState(0);
+  const handleSubmitted = () => {
+    setReviewCount((c) => c + 1);
+    setHistoryRefresh((k) => k + 1);
   };
 
   // 提交代码(算法题)
@@ -140,7 +150,7 @@ export default function ProblemDetailPage() {
             {isProgramming ? '算法题' : '八股题'}
           </span>
           <h1 className="font-display text-2xl font-bold">{question.title}</h1>
-          <span className="ml-auto text-sm text-ink/40" title="每查看一次答案累计一次">
+          <span className="ml-auto text-sm text-ink/40" title="每提交一次答案计一次">
             已复习 {reviewCount} 次
           </span>
           {/* 我学会了 标记按钮 */}
@@ -237,10 +247,16 @@ export default function ProblemDetailPage() {
             </div>
           </div>
 
+          {/* 作答窗口 + AI 分析（强信号入口） */}
+          <AnswerPanel questionId={questionId} onSubmitted={handleSubmitted} />
+
+          {/* 历史作答与 AI 点评回看（最近 5 次提交） */}
+          <SubmissionHistory questionId={questionId} refreshKey={historyRefresh} />
+
           {/* 参考答案(默认隐藏,点击展开) */}
           <div className="bg-white rounded-2xl border border-surface-border overflow-hidden">
             <button
-              onClick={() => setShowAnswer(!showAnswer)}
+              onClick={handleToggleAnswer}
               className="w-full px-6 py-3 border-b border-surface-border flex items-center justify-between hover:bg-surface-subtle/50 transition-colors"
             >
               <span className="font-medium text-sm text-ink/70 flex items-center gap-2">

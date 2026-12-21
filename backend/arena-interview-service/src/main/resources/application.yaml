@@ -1,0 +1,146 @@
+# arena-interview-service 智能面试服务
+# 状态机 + Harness + ReAct + 报告；选题/检索走 Feign 调题库服务
+server:
+  port: 8083
+
+spring:
+  application:
+    name: arena-interview-service
+  config:
+    import: optional:file:.env[.properties]
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:117.72.62.12}:3306/interview_arena?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:Arena@2026SecurePwd}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  data:
+    redis:
+      host: ${REDIS_HOST:117.72.62.12}
+      port: 6379
+      database: 0
+      password: ${REDIS_PASSWORD:Redis@2026Secure}
+
+  # Kafka：面试报告事件（arena.interview.report.ready）
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:117.72.62.12:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+    consumer:
+      group-id: arena-interview
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      auto-offset-reset: earliest
+      properties:
+        spring.json.trusted.packages: "*"
+
+  http:
+    client:
+      connect-timeout: 10s
+      read-timeout: 45s
+
+  elasticsearch:
+    uris: http://${ES_HOST:117.72.62.12}:9200
+    connection-timeout: 5s
+    socket-timeout: 30s
+
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:117.72.62.12:8848}
+        register-enabled: ${NACOS_ENABLED:true}
+    openfeign:
+      client:
+        config:
+          arena-question-service:
+            connect-timeout: 5000
+            read-timeout: 30000
+
+  ai:
+    openai:
+      api-key: ${AI_DASHSCOPE_API_KEY}
+      chat:
+        base-url: ${PRIMARY_LLM_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode}
+        api-key: ${AI_DASHSCOPE_API_KEY}
+        options:
+          model: ${PRIMARY_CHAT_MODEL:qwen-plus}
+          temperature: 0.7
+    dashscope:
+      api-key: ${AI_DASHSCOPE_API_KEY}
+      embedding:
+        options:
+          model: text-embedding-v3
+    vectorstore:
+      elasticsearch:
+        index-name: interview_arena_vector
+        dimensions: 1024
+        similarity: cosine
+        initialize-schema: false   # 索引由题库服务创建，面试服务只读
+    mcp:
+      server:
+        name: interview-arena-server
+        version: 1.0.0
+        type: SYNC
+        protocol: SSE
+        sse-endpoint: /sse
+        capabilities:
+          tools: true
+          logging: true
+      client:
+        enabled: ${MCP_CLIENT_ENABLED:false}
+        stdio:
+          servers-configuration: classpath:mcp-servers.json
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      logic-delete-field: isDeleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+management:
+  endpoint:
+    health:
+      show-details: always
+
+# ==================== AI 面试模块配置 ====================
+interview:
+  max-rounds: 10
+  max-question-rounds: 3
+  history-window-size: 10
+  redis-ttl: 2h
+  llm:
+    primary:
+      model: ${PRIMARY_CHAT_MODEL:qwen-plus}
+      temperature: 0.7
+    fallback:
+      model: ${FALLBACK_CHAT_MODEL:qwen-turbo}
+      temperature: 0.3
+    budget:
+      global: 100000
+      session: 20000
+      round: 15000
+
+spring.cache:
+  type: redis
+  redis:
+    time-to-live: 30m
+    use-key-prefix: true
+    cache-names: question:detail
+
+observability:
+  enabled: ${OBSERVABILITY_ENABLED:false}
+  backend-url: ${OBSERVABILITY_BACKEND_URL:http://agent-insight-backend:8000}
+  service-name: arena-interview-service
+  batch-size: 50
+  flush-interval-ms: 500
+  queue-capacity: 5000
+  max-text-length: 4000

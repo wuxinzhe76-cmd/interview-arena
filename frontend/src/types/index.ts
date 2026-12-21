@@ -156,3 +156,86 @@ export interface SaveToKbDTO {
   question: string;
   answer: string;
 }
+
+// ========== 学习行为记忆（FSRS） ==========
+export interface MemoryCardVO {
+  id: number;
+  userId: number;
+  questionId: number;
+  topicTag: string;
+  state: number; // 0-New 1-Learning 2-Review 3-Relearning
+  stability: number;
+  difficulty: number;
+  reps: number;
+  lapses: number;
+  lastRating?: number;
+  lastReviewAt?: string;
+  nextReviewAt: string;
+  totalReviewSeconds: number;
+}
+
+export interface CurvePoint {
+  dayOffset: number;
+  retentionPercent: number;
+}
+
+export interface ReviewAttemptVO {
+  attemptId: string;
+  questionId: number;
+  triggerSource: string;
+  userAnswer?: string;
+  aiFeedback?: string;
+  rating: number;
+  durationSeconds: number;
+  stabilityAfter: number;
+  createdAt: string;
+}
+
+export interface CardDetailVO {
+  card: MemoryCardVO | null;
+  curve: CurvePoint[];
+  recentLogs: ReviewAttemptVO[];
+  /** 最近 5 次提交答案流水（含答案原文 + AI 点评） */
+  submitLogs: ReviewAttemptVO[];
+}
+
+export interface SubmitAnswerResult {
+  attemptId: string;
+  score: number;
+  rating: number; // 1-Again 2-Hard 3-Good 4-Easy
+  feedback: string;
+  hitPoints: string[];
+  missingPoints: string[];
+  intervalDays: number;
+  nextReviewAt: string;
+  stability: number;
+}
+
+export interface TodayReviewItem {
+  questionId: number;
+  title: string;
+  topicTag: string;
+  nextReviewAt: string;
+  state: number;
+  reps: number;
+  lapses: number;
+  stability: number;
+  overdue: boolean;
+}
+
+export interface MemoryStats {
+  todayCount: number;
+  streakDays: number;
+  totalSeconds: number;
+  last7Trend: { date: string; count: number; avgRating: number }[];
+}
+
+export interface HeatmapDay {
+  date: string;
+  count: number;
+}
+
+export interface ReminderVO {
+  pending: boolean;
+  dueCount: number;
+}

@@ -1,0 +1,50 @@
+# Interview Arena 微服务多阶段构建（CI/服务器端统一入口）
+# 一个 build 阶段编译整个 Maven reactor，四个运行时 target 共享构建缓存：
+#   docker compose build（compose 中按 target 区分服务）
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /build
+COPY settings.xml ./settings.xml
+# 先拷 pom 利用依赖缓存层
+COPY pom.xml ./pom.xml
+COPY arena-common/pom.xml arena-common/pom.xml
+COPY arena-auth-service/pom.xml arena-auth-service/pom.xml
+COPY arena-question-service/pom.xml arena-question-service/pom.xml
+COPY arena-interview-service/pom.xml arena-interview-service/pom.xml
+COPY arena-gateway/pom.xml arena-gateway/pom.xml
+RUN mvn -s settings.xml -B dependency:go-offline -DskipTests || true
+# 再拷源码编译打包
+COPY arena-common/src arena-common/src
+COPY arena-auth-service/src arena-auth-service/src
+COPY arena-question-service/src arena-question-service/src
+COPY arena-interview-service/src arena-interview-service/src
+COPY arena-gateway/src arena-gateway/src
+RUN mvn -s settings.xml -B -DskipTests package
+
+# ==================== 四个运行时 target ====================
+FROM eclipse-temurin:21-jre AS gateway
+WORKDIR /app
+COPY --from=build /build/arena-gateway/target/arena-gateway-*.jar app.jar
+ENV JAVA_OPTS="-Xms256m -Xmx400m -XX:MaxMetaspaceSize=160m"
+EXPOSE 8080
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
+
+FROM eclipse-temurin:21-jre AS auth
+WORKDIR /app
+COPY --from=build /build/arena-auth-service/target/arena-auth-service-*.jar app.jar
+ENV JAVA_OPTS="-Xms256m -Xmx400m -XX:MaxMetaspaceSize=160m"
+EXPOSE 8081
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
+
+FROM eclipse-temurin:21-jre AS question
+WORKDIR /app
+COPY --from=build /build/arena-question-service/target/arena-question-service-*.jar app.jar
+ENV JAVA_OPTS="-Xms384m -Xmx640m -XX:MaxMetaspaceSize=192m"
+EXPOSE 8082
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
+
+FROM eclipse-temurin:21-jre AS interview
+WORKDIR /app
+COPY --from=build /build/arena-interview-service/target/arena-interview-service-*.jar app.jar
+ENV JAVA_OPTS="-Xms384m -Xmx640m -XX:MaxMetaspaceSize=192m"
+EXPOSE 8083
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]

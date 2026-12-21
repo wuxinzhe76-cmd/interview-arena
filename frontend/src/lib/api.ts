@@ -19,6 +19,13 @@ import type {
   QuickAskDTO,
   QuickAskResponse,
   SaveToKbDTO,
+  MemoryCardVO,
+  CardDetailVO,
+  SubmitAnswerResult,
+  TodayReviewItem,
+  MemoryStats,
+  HeatmapDay,
+  ReminderVO,
 } from '@/types';
 
 // ========== 用户 ==========
@@ -44,9 +51,6 @@ export const questionApi = {
     request.delete<any, BaseResponse<boolean>>(`/api/question/mastery/${questionId}`),
   checkMastery: (questionId: number) =>
     request.get<any, BaseResponse<boolean>>(`/api/question/mastery/${questionId}`),
-  // 复习次数（查看答案/练习一次调用一次）
-  addReviewCount: (questionId: number) =>
-    request.post<any, BaseResponse<number>>(`/api/question/review/${questionId}`),
 };
 
 // ========== 题库 ==========
@@ -182,6 +186,34 @@ export const ragApi = {
     request.post<any, BaseResponse<QuickAskResponse>>('/api/rag/quick-ask', data),
   saveToKb: (data: SaveToKbDTO) =>
     request.post<any, BaseResponse<boolean>>('/api/rag/save-to-kb', data),
+};
+
+// ========== 学习行为记忆（FSRS） ==========
+export const memoryApi = {
+  // 信号1（弱）：浏览心跳，每 15s 上报真实停留秒数
+  heartbeat: (questionId: number, seconds = 15) =>
+    request.post<any, BaseResponse<{ totalSeconds: number; candidate: boolean }>>(
+      '/api/memory/browse/heartbeat', { questionId, seconds }),
+  // 信号2（中）：点击已背诵，建卡 + 1 天内首次验证复习
+  memorized: (questionId: number) =>
+    request.post<any, BaseResponse<MemoryCardVO>>('/api/memory/memorized', { questionId }),
+  // 信号3（强）：提交八股答案 → AI 评分点评 + FSRS 排期
+  submitAnswer: (data: { questionId: number; answer: string; durationSeconds: number }) =>
+    request.post<any, BaseResponse<SubmitAnswerResult>>('/api/memory/answer/submit', data),
+  todayReview: () =>
+    request.get<any, BaseResponse<TodayReviewItem[]>>('/api/memory/review/today'),
+  cardDetail: (questionId: number) =>
+    request.get<any, BaseResponse<CardDetailVO>>(`/api/memory/card/${questionId}`),
+  stats: () =>
+    request.get<any, BaseResponse<MemoryStats>>('/api/memory/stats'),
+  heatmap: (days = 365) =>
+    request.get<any, BaseResponse<HeatmapDay[]>>('/api/memory/heatmap', { params: { days } }),
+  scheduleConfig: (dailyTime: string) =>
+    request.post<any, BaseResponse<boolean>>('/api/memory/schedule/config', { dailyTime }),
+  reminder: () =>
+    request.get<any, BaseResponse<ReminderVO>>('/api/memory/reminder'),
+  ackReminder: () =>
+    request.post<any, BaseResponse<boolean>>('/api/memory/reminder/ack'),
 };
 
 // ========== AI 面试 ==========

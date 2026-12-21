@@ -1,0 +1,54 @@
+# arena-gateway 业务网关配置
+# 路由按服务名走 Nacos 负载均衡；限流规则在 SentinelGatewayConfig 内置（MVP）
+server:
+  port: 8080
+
+spring:
+  application:
+    name: arena-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:117.72.62.12}
+      port: 6379
+      database: 0
+      password: ${REDIS_PASSWORD:Redis@2026Secure}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:117.72.62.12:8848}
+        register-enabled: ${NACOS_ENABLED:true}
+    gateway:
+      # LLM 流式接口最长等待 120s（面试回答/学习路径生成）
+      httpclient:
+        connect-timeout: 5000
+        response-timeout: 120s
+      routes:
+        - id: arena-auth-route
+          uri: lb://arena-auth-service
+          predicates:
+            - Path=/api/user/**
+        - id: arena-question-route
+          uri: lb://arena-question-service
+          predicates:
+            - Path=/api/question/**,/api/questionBank/**,/api/testCase/**,/api/judge/**,/api/memory/**,/api/rag/**,/api/health
+        - id: arena-interview-route
+          uri: lb://arena-interview-service
+          predicates:
+            - Path=/api/interview/**
+        - id: arena-job-route
+          uri: lb://arena-job-service
+          predicates:
+            - Path=/api/job/**
+        - id: arena-tutor-route
+          uri: lb://arena-deeptutor-service
+          predicates:
+            - Path=/api/tutor/**
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    health:
+      show-details: always

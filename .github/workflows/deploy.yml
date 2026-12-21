@@ -47,6 +47,12 @@ jobs:
             git reset --hard origin/main
             echo "::notice::[1/4] 代码就绪 commit=$(git rev-parse --short HEAD) $(git log -1 --pretty=%s)"
 
+            # compose 插值需要根目录 .env（AI_DASHSCOPE_API_KEY 等）
+            cp backend/.env .env
+            # RabbitMQ 已全量迁 Kafka，停用旧容器释放内存
+            docker stop rabbitmq >/dev/null 2>&1 || true
+            docker update --restart=no rabbitmq >/dev/null 2>&1 || true
+
             echo "::notice::[1.5/4] 检查 Docker 构建代理"
             echo "::notice::Docker Proxy: $(docker info 2>/dev/null | grep -i proxy | tr '\n' ' ')"
             if ! curl -x http://127.0.0.1:7890 -s -o /dev/null -m 5 https://pypi.org; then
@@ -137,7 +143,7 @@ jobs:
             if [ "$HEALTH_OK" -ne 1 ]; then
               echo "::error::健康检查失败，输出最近日志"
               docker compose ps
-              docker compose logs --tail=100 backend frontend nginx
+              docker compose logs --tail=100 arena-gateway arena-auth-service arena-question-service arena-interview-service arena-job-service arena-deeptutor-service frontend nginx
               exit 1
             fi
 
