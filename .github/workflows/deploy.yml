@@ -110,6 +110,7 @@ jobs:
               '' \
               '[Service]' \
               'Environment=KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9092' \
+              'Environment=KAFKA_TOPIC=arena.observability.traces' \
               'Environment=CLICKHOUSE_HOST=127.0.0.1' \
               'Environment=CLICKHOUSE_PORT=9000' \
               'ExecStart=/root/agent-insight-collector.sh' \

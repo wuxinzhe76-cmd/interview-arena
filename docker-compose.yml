@@ -45,9 +45,13 @@ services:
     container_name: arena-gateway
     restart: unless-stopped
     env_file: ./backend/.env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # Java SDK 上报宿主机 Collector
     environment:
       REDIS_HOST: redis
       NACOS_ADDR: nacos:8848
+      OBSERVABILITY_ENABLED: "true"
+      OBSERVABILITY_BACKEND_URL: http://host.docker.internal:8000
     networks:
       - interview-net
       - backend-env_default
@@ -71,10 +75,14 @@ services:
     container_name: arena-auth-service
     restart: unless-stopped
     env_file: ./backend/.env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # Java SDK 上报宿主机 Collector
     environment:
       MYSQL_HOST: mysql
       REDIS_HOST: redis
       NACOS_ADDR: nacos:8848
+      OBSERVABILITY_ENABLED: "true"
+      OBSERVABILITY_BACKEND_URL: http://host.docker.internal:8000
     networks:
       - interview-net
       - backend-env_default
@@ -98,12 +106,16 @@ services:
     container_name: arena-question-service
     restart: unless-stopped
     env_file: ./backend/.env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # Java SDK 上报宿主机 Collector
     environment:
       MYSQL_HOST: mysql
       REDIS_HOST: redis
       ES_HOST: elasticsearch
       KAFKA_BOOTSTRAP: agent-insight-kafka:29092
       NACOS_ADDR: nacos:8848
+      OBSERVABILITY_ENABLED: "true"
+      OBSERVABILITY_BACKEND_URL: http://host.docker.internal:8000
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-arena-internal-2026}
     networks:
       - interview-net
@@ -128,12 +140,16 @@ services:
     container_name: arena-interview-service
     restart: unless-stopped
     env_file: ./backend/.env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # Java SDK 上报宿主机 Collector
     environment:
       MYSQL_HOST: mysql
       REDIS_HOST: redis
       ES_HOST: elasticsearch
       KAFKA_BOOTSTRAP: agent-insight-kafka:29092
       NACOS_ADDR: nacos:8848
+      OBSERVABILITY_ENABLED: "true"
+      OBSERVABILITY_BACKEND_URL: http://host.docker.internal:8000
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-arena-internal-2026}
       MCP_CLIENT_ENABLED: "false"
     networks:
@@ -168,7 +184,7 @@ services:
       NACOS_SERVER: http://nacos:8848
       AI_DASHSCOPE_API_KEY: ${AI_DASHSCOPE_API_KEY}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-arena-internal-2026}
-      OBSERVABILITY_ENABLED: "false"
+      OBSERVABILITY_ENABLED: "true"
     networks:
       - interview-net
       - backend-env_default
@@ -201,7 +217,7 @@ services:
       JOB_SERVICE_URL: http://arena-job-service:8001
       AI_DASHSCOPE_API_KEY: ${AI_DASHSCOPE_API_KEY}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-arena-internal-2026}
-      OBSERVABILITY_ENABLED: "false"
+      OBSERVABILITY_ENABLED: "true"
     networks:
       - interview-net
       - backend-env_default
