@@ -234,7 +234,7 @@ services:
       start_period: 30s
 
   nginx:
-    image: nginx:1.25-alpine
+    image: nginx:alpine
     container_name: interview-nginx
     restart: unless-stopped
     ports:
@@ -251,7 +251,7 @@ services:
 
   # ==================== Agent 可观测性套件 ====================
   agent-insight-kafka:
-    image: apache/kafka:3.9.0
+    image: confluentinc/cp-kafka:7.5.0
     container_name: agent-insight-kafka
     restart: unless-stopped
     ports:
@@ -259,28 +259,28 @@ services:
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@agent-insight-kafka:9094
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       # 双监听器：EXTERNAL 给宿主机，INTERNAL 给 Docker 网络内的微服务
-      KAFKA_LISTENERS: EXTERNAL://0.0.0.0:9092,INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
+      KAFKA_LISTENERS: EXTERNAL://0.0.0.0:9092,INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9094
       KAFKA_ADVERTISED_LISTENERS: EXTERNAL://127.0.0.1:9092,INTERNAL://agent-insight-kafka:29092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: EXTERNAL:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
       KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
       CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
     volumes:
-      - kafka-data:/tmp/kraft-combined-logs
+      - agent-kafka-data:/var/lib/kafka/data
     networks:
       - interview-net
     mem_limit: 1g
     logging: *default-logging
 
   agent-insight-clickhouse:
-    image: clickhouse/clickhouse-server:24.3-alpine
+    image: clickhouse/clickhouse-server:23.8
     container_name: agent-insight-clickhouse
     restart: unless-stopped
     ports:
@@ -296,7 +296,8 @@ services:
         soft: 262144
         hard: 262144
     volumes:
-      - clickhouse-data:/var/lib/clickhouse
+      - agent-clickhouse-data:/var/lib/clickhouse
+      - /root/agent-observability/docker/clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     networks:
       - interview-net
     mem_limit: 1g
@@ -320,5 +321,5 @@ networks:
     external: true
 
 volumes:
-  kafka-data:
-  clickhouse-data:
+  agent-kafka-data:
+  agent-clickhouse-data:
