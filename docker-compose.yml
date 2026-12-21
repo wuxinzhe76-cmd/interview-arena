@@ -198,6 +198,7 @@ services:
       ES_HOST: elasticsearch
       KAFKA_BOOTSTRAP_SERVERS: agent-insight-kafka:29092
       NACOS_SERVER: http://nacos:8848
+      JOB_SERVICE_URL: http://arena-job-service:8001
       AI_DASHSCOPE_API_KEY: ${AI_DASHSCOPE_API_KEY}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-arena-internal-2026}
       OBSERVABILITY_ENABLED: "false"
