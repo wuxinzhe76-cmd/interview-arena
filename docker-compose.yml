@@ -303,7 +303,9 @@ services:
     logging: *default-logging
 
   agent-insight-dashboard:
-    build: ./agent-observability/dashboard
+    # 复用已构建镜像（源码在独立仓库 agent-observability，不在本仓库内）
+    image: interview-arena-agent-insight-dashboard
+    pull_policy: never
     container_name: agent-insight-dashboard
     restart: unless-stopped
     networks:
