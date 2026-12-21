@@ -1,4 +1,4 @@
-# ===== 前端 Dockerfile(多阶段构建)=====
+﻿# ===== 前端 Dockerfile(多阶段构建)=====
 
 # 第一阶段:安装依赖
 FROM node:20-alpine AS deps
@@ -23,6 +23,8 @@ RUN npm run build
 FROM node:20-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
+# Next.js standalone 默认读 HOSTNAME（Docker 会注入容器ID），显式绑定所有网卡
+ENV HOSTNAME=0.0.0.0
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 RUN mkdir -p public

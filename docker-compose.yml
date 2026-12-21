@@ -237,6 +237,8 @@ services:
     image: nginx:alpine
     container_name: interview-nginx
     restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # Linux 下 /agent-api/ 反代宿主机 Collector 需要
     ports:
       - "80:80"
     volumes:
