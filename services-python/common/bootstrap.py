@@ -25,23 +25,24 @@ def create_app(settings: CommonSettings, lifespan, observability: Observability 
         start = time.perf_counter()
         try:
             response = await call_next(request)
-        finally:
             duration_ms = (time.perf_counter() - start) * 1000
+            response.headers["X-Trace-Id"] = trace_id
+            if request.url.path != "/api/health":
+                logger.info(
+                    "{} {} -> {} {:.1f}ms trace={}",
+                    request.method, request.url.path, response.status_code, duration_ms, trace_id,
+                )
+                if observability is not None:
+                    # 注意：必须在 contextvar reset 之前上报，否则 trace_id/user_id 取空
+                    await observability.emit_span(
+                        f"{request.method} {request.url.path}",
+                        duration_ms,
+                        status="OK" if response.status_code < 500 else "ERROR",
+                    )
+            return response
+        finally:
             trace_id_var.reset(trace_token)
             user_id_var.reset(user_token)
-        response.headers["X-Trace-Id"] = trace_id
-        if request.url.path != "/api/health":
-            logger.info(
-                "{} {} -> {} {:.1f}ms trace={}",
-                request.method, request.url.path, response.status_code, duration_ms, trace_id,
-            )
-            if observability is not None:
-                await observability.emit_span(
-                    f"{request.method} {request.url.path}",
-                    duration_ms,
-                    status="OK" if response.status_code < 500 else "ERROR",
-                )
-        return response
 
     @app.get("/api/health")
     async def health():

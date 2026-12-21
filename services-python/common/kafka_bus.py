@@ -67,7 +67,26 @@ class KafkaBus:
             logger.info("Kafka Producer 已连接: {}", self.settings.kafka_bootstrap_servers)
         except Exception as exc:
             self._producer = None
-            logger.warning("Kafka 不可用，事件发送降级为日志: {}", exc)
+            logger.warning("Kafka 不可用，后台每 10s 重连 Producer: {}", exc)
+            self._tasks.append(asyncio.create_task(self._producer_retry_loop()))
+
+    async def _producer_retry_loop(self) -> None:
+        """Producer 启动失败后的后台重连（Kafka 容器重建/晚启动场景）。"""
+        while not self._stopped and self._producer is None:
+            await asyncio.sleep(10)
+            try:
+                producer = AIOKafkaProducer(
+                    bootstrap_servers=self.settings.kafka_bootstrap_servers,
+                    value_serializer=lambda v: json.dumps(v, ensure_ascii=False).encode("utf-8"),
+                    acks=1,
+                    request_timeout_ms=10000,
+                )
+                await producer.start()
+                self._producer = producer
+                logger.info("Kafka Producer 重连成功: {}", self.settings.kafka_bootstrap_servers)
+                return
+            except Exception as exc:
+                logger.warning("Kafka Producer 重连失败，10s 后再试: {}", exc)
 
     async def stop(self) -> None:
         self._stopped = True
