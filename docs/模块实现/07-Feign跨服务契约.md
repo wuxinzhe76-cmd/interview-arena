@@ -39,6 +39,10 @@
 
 统一包 `BaseResponse<T>`（code/data/message），Feign 解码后调用方判 `resp != null ? resp.getData() : null`。
 
+> **实测坑（必修）**：`BaseResponse` 原来只有 `@AllArgsConstructor`，服务端序列化正常，但 Feign 客户端 Jackson 反序列化直接抛 `InvalidDefinitionException: no Creators, like default constructor`——补 `@NoArgsConstructor` 才通。跨服务 DTO 一律保证无参构造。
+>
+> **依赖倒置适配器**：common 的 `MultiStrategyMemoryRetriever` 依赖 `KnowledgeRetriever` 接口，单体时代由题库域 `HybridRetriever` 实现；拆分后面试服务 classpath 没有实现类会启动失败。解法：面试服务写 `FeignKnowledgeRetriever implements KnowledgeRetriever`（agent/client/），经 Feign 调混合检索接口并把 `RetrievalItem` 还原为 Spring AI `Document`，失败降级空列表。接口在 common、实现各归其主，这是 DIP 在微服务拆分中的标准用法。
+
 ### 2. DTO 契约（common model/dto/internal，Java record）
 
 ```java

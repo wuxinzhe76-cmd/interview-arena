@@ -33,6 +33,21 @@ def build_event(event_type: str, user_id: int | None = None, **data) -> dict:
     }
 
 
+def _decode_value(v: bytes):
+    """Kafka 值解码：兼容 Java Spring JsonSerializer 对 String 载荷的二次 JSON 编码。
+
+    Java 侧 KafkaTemplate<String,String> + JsonSerializer 会把字符串再包一层 JSON 字符串，
+    首次 json.loads 得到 str 而非 dict，需防御性二次解码。
+    """
+    obj = json.loads(v.decode("utf-8"))
+    if isinstance(obj, str):
+        try:
+            obj = json.loads(obj)
+        except (ValueError, TypeError):
+            pass
+    return obj
+
+
 class KafkaBus:
     def __init__(self, settings: CommonSettings):
         self.settings = settings
@@ -96,7 +111,7 @@ class KafkaBus:
                 group_id=group_id,
                 auto_offset_reset="latest",
                 enable_auto_commit=True,
-                value_deserializer=lambda v: json.loads(v.decode("utf-8")),
+                value_deserializer=lambda v: _decode_value(v),
             )
             try:
                 await consumer.start()
