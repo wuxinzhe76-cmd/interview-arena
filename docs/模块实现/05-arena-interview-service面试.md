@@ -7,9 +7,10 @@
 
 ## 职责定位
 
-- 面试会话生命周期：start → answer（循环）→ end，三接口。
-- **代码管确定性、模型管决策**：轮次/记忆落库/护栏由代码强制执行，评估/追问/换题由 ReAct 循环自主决策。
-- 面试结束发 Kafka 报告事件，消费侧做记忆整合（工作→情景→语义）+ PDF 报告。
+- 面试会话生命周期：start → answer（循环）→ end → report 查询 & history 历史列表（5 接口）。
+- **双模式策略扩展（`InterviewContextStrategy`）**：支持模式 1（指定题库）、模式 2（大厂随机）、模式 3（JD+简历实战压测，对接 `arena-job-service` 计算 Skill Gap）、模式 4（简历+题库/FSRS 融合查漏，对接 `arena-question-service` 逾期队列）。
+- **代码管确定性、模型管决策**：分布式会话锁（`DistributedSessionLock` Redis SET NX + Lua）、Redis Lua `TokenBudget`、轮次/记忆落库/护栏由代码强制执行，评估/追问/换题由 ReAct 循环自主决策。
+- 面试结束发 Kafka 报告事件，消费侧做记忆整合（工作→情景→语义）+ 结构化评估报告落库（`V10 interview_report`）并更新 `interview_session.status = 2`。
 - 对外暴露 MCP Server（SSE），让 Claude Desktop / Cursor 等外部 Agent 调用面试数据工具。
 
 ## 关键文件

@@ -151,6 +151,7 @@ services:
       OBSERVABILITY_ENABLED: "true"
       OBSERVABILITY_BACKEND_URL: http://host.docker.internal:8000
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-arena-internal-2026}
+      JOB_SERVICE_URL: http://arena-job-service:8001
       MCP_CLIENT_ENABLED: "false"
     networks:
       - interview-net

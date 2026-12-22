@@ -2,6 +2,7 @@ package com.charles.interview.arena.agent.llm.config;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
+import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -97,12 +98,18 @@ public class LlmConfig {
      */
     @Bean("fallbackChatClient")
     public ChatClient fallbackChatClient(ChatClient.Builder builder) {
+        String fallbackModel = llmProperties.getFallback().getModel();
+        double fallbackTemp = llmProperties.getFallback().getTemperature();
         ChatClient client = builder
                 .defaultSystem("你是面试教练。请简洁回答。")
+                .defaultOptions(OpenAiChatOptions.builder()
+                        .model(fallbackModel)
+                        .temperature(fallbackTemp)
+                        .build())
                 .defaultAdvisors(new SimpleLoggerAdvisor())
                 .build();
 
-        log.info("降级 ChatClient 创建完成: model={}", llmProperties.getFallback().getModel());
+        log.info("降级 ChatClient 创建完成: model={}, temperature={}", fallbackModel, fallbackTemp);
         return client;
     }
 

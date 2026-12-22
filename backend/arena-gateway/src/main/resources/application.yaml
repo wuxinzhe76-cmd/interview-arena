@@ -52,3 +52,9 @@ management:
   endpoint:
     health:
       show-details: always
+
+# 网关静态 IP 黑白名单兜底（动态名单存于 Redis Set: gateway:ip:whitelist / gateway:ip:blacklist）
+gateway:
+  access:
+    whitelist: ${GATEWAY_IP_WHITELIST:127.0.0.1,::1}
+    blacklist: ${GATEWAY_IP_BLACKLIST:}

@@ -16,6 +16,8 @@ import type {
   InterviewAnswerDTO,
   InterviewStartVO,
   InterviewAnswerVO,
+  InterviewReportVO,
+  InterviewSessionVO,
   QuickAskDTO,
   QuickAskResponse,
   SaveToKbDTO,
@@ -26,6 +28,17 @@ import type {
   MemoryStats,
   HeatmapDay,
   ReminderVO,
+  ReviewSessionStartVO,
+  ReviewSessionAnswerVO,
+  JobVO,
+  ResumeVO,
+  TargetJobPayload,
+  JobMatchResult,
+  GapReportVO,
+  LearningPathVO,
+  TutorLessonStartVO,
+  TutorLessonAnswerVO,
+  KnowledgeGraphVO,
 } from '@/types';
 
 // ========== 用户 ==========
@@ -214,6 +227,13 @@ export const memoryApi = {
     request.get<any, BaseResponse<ReminderVO>>('/api/memory/reminder'),
   ackReminder: () =>
     request.post<any, BaseResponse<boolean>>('/api/memory/reminder/ack'),
+  // 复习 Agent 连续会话
+  startReviewSession: (limit = 10) =>
+    request.post<any, BaseResponse<ReviewSessionStartVO>>('/api/memory/review/session/start', { limit }),
+  answerReviewSession: (data: { sessionId: string; answer: string; durationSeconds: number }) =>
+    request.post<any, BaseResponse<ReviewSessionAnswerVO>>('/api/memory/review/session/answer', data),
+  getReviewSession: (sessionId: string) =>
+    request.get<any, BaseResponse<ReviewSessionStartVO>>(`/api/memory/review/session/${sessionId}`),
 };
 
 // ========== AI 面试 ==========
@@ -224,4 +244,115 @@ export const interviewApi = {
     request.post<any, BaseResponse<InterviewAnswerVO>>('/api/interview/answer', data),
   end: (sessionId: string) =>
     request.post<any, BaseResponse<boolean>>(`/api/interview/end/${sessionId}`),
+  report: (sessionId: string) =>
+    request.get<any, BaseResponse<InterviewReportVO>>(`/api/interview/report/${sessionId}`),
+  history: () =>
+    request.get<any, BaseResponse<InterviewSessionVO[]>>('/api/interview/history'),
+};
+
+// ========== 招聘与简历匹配 (arena-job-service) ==========
+export const jobApi = {
+  add: (data: {
+    title: string;
+    company?: string;
+    city?: string;
+    salaryMin?: number;
+    salaryMax?: number;
+    experience?: string;
+    education?: string;
+    jdText: string;
+    sourceUrl?: string;
+  }) => request.post<any, BaseResponse<JobVO>>('/api/job/add', data),
+  listPage: (data: { current?: number; pageSize?: number; keyword?: string; city?: string }) =>
+    request.post<any, BaseResponse<Page<JobVO>>>('/api/job/list/page', data),
+  search: (data: { keyword: string; size?: number; city?: string }) =>
+    request.post<any, BaseResponse<JobVO[]>>('/api/job/search', data),
+  addResume: (data: { name?: string; rawText: string }) =>
+    request.post<any, BaseResponse<ResumeVO>>('/api/job/resume/add', data),
+  latestResume: () =>
+    request.get<any, BaseResponse<ResumeVO | null>>('/api/job/resume/latest'),
+  selectTarget: (jobId: number) =>
+    request.post<any, BaseResponse<{ jobId: number; jobTitle: string }>>('/api/job/target/select', { jobId }),
+  currentTarget: () =>
+    request.get<any, BaseResponse<TargetJobPayload | null>>('/api/job/target/current'),
+  match: (data: { jobId: number; resumeId?: number }) =>
+    request.post<any, BaseResponse<JobMatchResult>>('/api/job/match', data),
+  recommend: (topK = 10) =>
+    request.post<any, BaseResponse<any[]>>('/api/job/match/recommend', { topK }),
+  submitCrawl: (url: string) =>
+    request.post<any, BaseResponse<{ taskId: string; status: string }>>('/api/job/crawl/submit', { url }),
+};
+
+// ========== DeepTutor 学习服务 (arena-deeptutor-service) ==========
+export const tutorApi = {
+  analyzeGap: () =>
+    request.post<any, BaseResponse<GapReportVO>>('/api/tutor/gap/analyze', {}),
+  latestGap: () =>
+    request.get<any, BaseResponse<GapReportVO | null>>('/api/tutor/gap/latest'),
+  generatePath: (gapReportId?: number) =>
+    request.post<any, BaseResponse<LearningPathVO>>('/api/tutor/path/generate', gapReportId ? { gapReportId } : {}),
+  currentPath: () =>
+    request.get<any, BaseResponse<LearningPathVO | null>>('/api/tutor/path/current'),
+  startLesson: (data: { pathItemId?: number; knowledgePoint?: string; topic?: string }) =>
+    request.post<any, BaseResponse<TutorLessonStartVO>>('/api/tutor/lesson/start', data),
+  answerLesson: (data: { sessionId: string; answer: string }) =>
+    request.post<any, BaseResponse<TutorLessonAnswerVO>>('/api/tutor/lesson/answer', data),
+  getGraph: (topic: string) =>
+    request.get<any, BaseResponse<KnowledgeGraphVO>>(`/api/tutor/graph/${encodeURIComponent(topic)}`),
+  addDoc: (data: { topic: string; title: string; content: string; tags?: string[] }) =>
+    request.post<any, BaseResponse<any>>('/api/tutor/doc/add', data),
+  chatStream: (
+    question: string,
+    topic: string | undefined,
+    callbacks: {
+      onSources?: (sources: { docId?: number; title?: string }[]) => void;
+      onDelta: (text: string) => void;
+      onDone?: () => void;
+      onError?: (err: string) => void;
+    }
+  ): { abort: () => void } => {
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : '';
+        const res = await fetch('/api/tutor/chat', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: token } : {}),
+          },
+          body: JSON.stringify({ question, topic: topic || null }),
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const reader = res.body?.getReader();
+        if (!reader) throw new Error('No response body');
+        const decoder = new TextDecoder();
+        let buf = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split('\n');
+          buf = lines.pop() || '';
+          for (const line of lines) {
+            if (!line.startsWith('data:')) continue;
+            const raw = line.slice(5).trim();
+            if (!raw) continue;
+            try {
+              const evt = JSON.parse(raw);
+              if (evt.type === 'sources') callbacks.onSources?.(evt.sources || []);
+              else if (evt.type === 'delta' && evt.content) callbacks.onDelta(evt.content);
+              else if (evt.type === 'error') callbacks.onError?.(evt.message || '答疑失败');
+              else if (evt.type === 'done') callbacks.onDone?.();
+            } catch { /* ignore malformed frame */ }
+          }
+        }
+        callbacks.onDone?.();
+      } catch (e: any) {
+        if (e.name !== 'AbortError') callbacks.onError?.(e.message || '连接失败');
+      }
+    })();
+    return { abort: () => controller.abort() };
+  },
 };

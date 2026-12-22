@@ -4,7 +4,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 记忆模块 DTO 集合
+ * 记忆模块 DTO 集合（含第一期里程碑 B 复习 Agent 连续会话 DTO）
  */
 public final class MemoryDtos {
 
@@ -36,4 +36,20 @@ public final class MemoryDtos {
     public record TodayReviewItem(Long questionId, String title, String topicTag,
                                   LocalDateTime nextReviewAt, int state, int reps, int lapses,
                                   double stability, boolean overdue) {}
+
+    // ==================== 复习 Agent 连续会话（里程碑 B） ====================
+
+    public record ReviewSessionStartRequest(Integer limit) {}
+
+    public record ReviewSessionAnswerRequest(String sessionId, String answer, Integer durationSeconds) {}
+
+    public record ReviewSessionQuestionVO(Long questionId, String originalTitle, String variantPrompt,
+                                          int index, int total) {}
+
+    public record ReviewSessionStartVO(String sessionId, int total,
+                                       ReviewSessionQuestionVO currentQuestion, boolean empty) {}
+
+    public record ReviewSessionAnswerVO(String sessionId, SubmitAnswerResult evaluation,
+                                        boolean completed, int completedCount, int total,
+                                        double avgScore, ReviewSessionQuestionVO nextQuestion) {}
 }

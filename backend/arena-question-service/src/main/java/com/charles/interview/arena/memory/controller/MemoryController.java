@@ -25,6 +25,10 @@ import com.charles.interview.arena.mapper.QuestionMapper;
 import com.charles.interview.arena.memory.model.MemoryDtos.BrowseRequest;
 import com.charles.interview.arena.memory.model.MemoryDtos.MemorizedRequest;
 import com.charles.interview.arena.memory.model.MemoryDtos.ReviewOutcome;
+import com.charles.interview.arena.memory.model.MemoryDtos.ReviewSessionAnswerRequest;
+import com.charles.interview.arena.memory.model.MemoryDtos.ReviewSessionAnswerVO;
+import com.charles.interview.arena.memory.model.MemoryDtos.ReviewSessionStartRequest;
+import com.charles.interview.arena.memory.model.MemoryDtos.ReviewSessionStartVO;
 import com.charles.interview.arena.memory.model.MemoryDtos.ScheduleConfigRequest;
 import com.charles.interview.arena.memory.model.MemoryDtos.SubmitAnswerRequest;
 import com.charles.interview.arena.memory.model.MemoryDtos.SubmitAnswerResult;
@@ -32,6 +36,7 @@ import com.charles.interview.arena.memory.model.MemoryDtos.TodayReviewItem;
 import com.charles.interview.arena.memory.schedule.ReviewReminderScheduler;
 import com.charles.interview.arena.memory.service.AnswerScoreService;
 import com.charles.interview.arena.memory.service.MemoryCardService;
+import com.charles.interview.arena.memory.service.ReviewSessionService;
 import com.charles.interview.arena.model.entity.Question;
 import com.charles.interview.arena.model.entity.UserMemoryCard;
 
@@ -53,6 +58,7 @@ public class MemoryController {
 
     private final MemoryCardService cardService;
     private final AnswerScoreService scoreService;
+    private final ReviewSessionService reviewSessionService;
     private final QuestionMapper questionMapper;
     private final StringRedisTemplate redis;
     private final ReviewReminderScheduler reminderScheduler;
@@ -182,6 +188,37 @@ public class MemoryController {
     public BaseResponse<Boolean> ackReminder(HttpServletRequest request) {
         redis.delete(ReviewReminderScheduler.REMINDER_KEY.formatted(userId(request)));
         return ResultUtils.success(true);
+    }
+
+    // ==================== 复习 Agent 连续会话（里程碑 B） ====================
+
+    /** 启动今日复习 Agent 会话（逾期优先 + 变式提问） */
+    @PostMapping("/review/session/start")
+    public BaseResponse<ReviewSessionStartVO> startReviewSession(
+            @RequestBody(required = false) ReviewSessionStartRequest req,
+            HttpServletRequest request) {
+        Integer limit = req != null ? req.limit() : 10;
+        return ResultUtils.success(reviewSessionService.startSession(userId(request), limit));
+    }
+
+    /** 提交当前复习题回答 -> AI 评分 + FSRS 更新 -> 自动推送下一题 */
+    @PostMapping("/review/session/answer")
+    public BaseResponse<ReviewSessionAnswerVO> answerReviewSession(
+            @RequestBody ReviewSessionAnswerRequest req,
+            HttpServletRequest request) {
+        ThrowUtils.throwIf(req.sessionId() == null || req.sessionId().isBlank(),
+                ErrorCode.PARAMS_ERROR, "sessionId 必填");
+        ThrowUtils.throwIf(req.answer() == null || req.answer().isBlank(),
+                ErrorCode.PARAMS_ERROR, "回答不能为空");
+        return ResultUtils.success(reviewSessionService.submitAnswer(
+                userId(request), req.sessionId(), req.answer(), req.durationSeconds()));
+    }
+
+    /** 查询复习会话进度 */
+    @GetMapping("/review/session/{sessionId}")
+    public BaseResponse<ReviewSessionStartVO> getReviewSession(
+            @PathVariable String sessionId, HttpServletRequest request) {
+        return ResultUtils.success(reviewSessionService.getSession(userId(request), sessionId));
     }
 
     private Long userId(HttpServletRequest request) {

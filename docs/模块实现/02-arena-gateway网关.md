@@ -15,8 +15,10 @@
 ## 关键文件
 
 - `backend/arena-gateway/src/main/java/com/charles/interview/arena/gateway/GatewayApplication.java`
-- `backend/arena-gateway/src/main/java/com/charles/interview/arena/gateway/filter/JwtAuthGlobalFilter.java`
-- `backend/arena-gateway/src/main/java/com/charles/interview/arena/gateway/config/SentinelGatewayConfig.java`
+- `backend/arena-gateway/src/main/java/com/charles/interview/arena/gateway/filter/IpAccessControlGlobalFilter.java`（Order=-200，静态+Redis 动态 IP 黑白名单，500ms fail-open）
+- `backend/arena-gateway/src/main/java/com/charles/interview/arena/gateway/filter/JwtAuthGlobalFilter.java`（Order=-100，JWT+Redis 鉴权 + TraceId）
+- `backend/arena-gateway/src/main/java/com/charles/interview/arena/gateway/filter/ClientTypeGlobalFilter.java`（Order=-90，`X-Client-Type` 多端适配与分页/精简头注入）
+- `backend/arena-gateway/src/main/java/com/charles/interview/arena/gateway/config/SentinelGatewayConfig.java`（路由级 QPS + 单 IP 热点防刷 + 异常/慢调用熔断降级）
 - `backend/arena-gateway/src/main/resources/application.yaml`
 - `backend/arena-gateway/pom.xml`
 

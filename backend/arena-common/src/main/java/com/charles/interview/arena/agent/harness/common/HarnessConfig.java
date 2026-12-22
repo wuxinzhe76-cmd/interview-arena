@@ -6,8 +6,11 @@ import com.charles.interview.arena.agent.planning.harness.LoopDetector;
 import com.charles.interview.arena.agent.planning.harness.StructuredErrorHandler;
 import com.charles.interview.arena.agent.harness.common.TokenBudget;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
  * Harness 配置类
@@ -74,9 +77,16 @@ public class HarnessConfig {
      * @return Token 预算管理器实例
      */
     @Bean
-    public TokenBudget tokenBudget() {
-        log.info("注册 Bean: TokenBudget (global=100000, perSession=20000, perRound=5000)");
-        return new TokenBudget(100000, 20000, 5000);
+    public TokenBudget tokenBudget(
+            ObjectProvider<StringRedisTemplate> redisProvider,
+            @Value("${interview.llm.budget.global:100000}") int globalBudget,
+            @Value("${interview.llm.budget.session:20000}") int perSessionBudget,
+            @Value("${interview.llm.budget.round:15000}") int perRoundBudget) {
+        StringRedisTemplate redis = redisProvider.getIfAvailable();
+        log.info("注册 Bean: TokenBudget (mode={}, global={}, perSession={}, perRound={})",
+                redis != null ? "REDIS_LUA" : "LOCAL_MEMORY",
+                globalBudget, perSessionBudget, perRoundBudget);
+        return new TokenBudget(globalBudget, perSessionBudget, perRoundBudget, redis);
     }
 
     /**

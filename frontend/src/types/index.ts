@@ -118,7 +118,7 @@ export interface RagChatResponse {
 
 // ========== AI 面试 ==========
 export interface InterviewStartDTO {
-  mode: number; // 1-指定题库, 2-大厂随机
+  mode: number; // 1-指定题库, 2-大厂随机, 3-JD+简历压测, 4-简历+FSRS查漏
   bankId?: number;
 }
 
@@ -130,6 +130,8 @@ export interface InterviewAnswerDTO {
 export interface InterviewStartVO {
   sessionId: string;
   openingQuestion: string;
+  strategySummary?: string;
+  focusTopics?: string[];
 }
 
 export interface InterviewAnswerVO {
@@ -137,6 +139,30 @@ export interface InterviewAnswerVO {
   actionDirective: string; // DEEP_DIVE / NEXT_QUESTION / END_INTERVIEW
   currentTopicMastery: number;
   isEnded: boolean;
+}
+
+export interface InterviewReportVO {
+  sessionId: string;
+  mode: number;
+  status: number; // 0-进行中 1-生成中 2-已就绪
+  overallScore?: number;
+  summary?: string;
+  strengths: string[];
+  weaknesses: string[];
+  suggestions: string[];
+  learningPath: string[];
+  markdownContent?: string;
+  createTime?: string;
+}
+
+export interface InterviewSessionVO {
+  sessionId: string;
+  mode: number;
+  modeName: string;
+  bankId?: number;
+  status: number;
+  score?: number;
+  createTime?: string;
 }
 
 // ========== Quick Ask ==========
@@ -238,4 +264,142 @@ export interface HeatmapDay {
 export interface ReminderVO {
   pending: boolean;
   dueCount: number;
+}
+
+// ========== 复习 Agent 连续会话 ==========
+export interface ReviewSessionQuestionVO {
+  questionId: number;
+  originalTitle: string;
+  variantPrompt: string;
+  index: number;
+  total: number;
+}
+
+export interface ReviewSessionStartVO {
+  sessionId: string | null;
+  total: number;
+  currentQuestion: ReviewSessionQuestionVO | null;
+  empty: boolean;
+}
+
+export interface ReviewSessionAnswerVO {
+  sessionId: string;
+  evaluation: SubmitAnswerResult;
+  completed: boolean;
+  completedCount: number;
+  total: number;
+  avgScore: number;
+  nextQuestion: ReviewSessionQuestionVO | null;
+}
+
+// ========== 招聘服务 (arena-job-service) ==========
+export interface JdSkill {
+  name: string;
+  level: string;
+  weight: number;
+}
+
+export interface JobVO {
+  id: number;
+  source?: string;
+  sourceUrl?: string;
+  title: string;
+  company: string;
+  city: string;
+  salaryMin?: number;
+  salaryMax?: number;
+  experience?: string;
+  education?: string;
+  jdText: string;
+  skills: JdSkill[];
+  status: number;
+  createTime?: string;
+}
+
+export interface ResumeVO {
+  id: number;
+  userId: number;
+  name: string;
+  rawText: string;
+  skills: string[];
+  projects: any[];
+  education?: string;
+  yearsExp?: number;
+  createTime?: string;
+}
+
+export interface TargetJobPayload {
+  job: JobVO;
+  skills: JdSkill[];
+  resumeSkills: string[];
+  resumeProjects: any[];
+}
+
+export interface JobMatchResult {
+  jobId: number;
+  resumeId?: number;
+  matchScore: number;
+  coverage?: number;
+  semantic?: number | null;
+  coveredSkills?: string[];
+  gapSkills?: JdSkill[];
+}
+
+// ========== DeepTutor 学习服务 (arena-deeptutor-service) ==========
+export interface GapReportVO {
+  id: number;
+  userId: number;
+  jobId?: number;
+  gapSkills: JdSkill[];
+  coveredSkills: string[];
+  score: number;
+  createTime?: string;
+}
+
+export interface LearningPathItemVO {
+  id: number;
+  seq: number;
+  knowledgePoint: string;
+  topic: string;
+  reason?: string;
+  status: 'pending' | 'learning' | 'learned';
+  score?: number;
+  learnedAt?: string;
+}
+
+export interface LearningPathVO {
+  id: number;
+  userId: number;
+  jobId?: number;
+  gapReportId?: number;
+  title: string;
+  status: string;
+  progress: { learned: number; total: number };
+  items: LearningPathItemVO[];
+  createTime?: string;
+}
+
+export interface TutorLessonStartVO {
+  sessionId: string;
+  knowledgePoint: string;
+  topic: string;
+  outline: string[];
+  lesson: string;
+  quiz: { question: string };
+  rounds: number;
+}
+
+export interface TutorLessonAnswerVO {
+  sessionId: string;
+  evaluation: { score: number; passed: boolean; feedback: string; weakPoints?: string[] };
+  completed: boolean;
+  rounds: number;
+  nextLesson?: string;
+  nextQuiz?: { question: string };
+}
+
+export interface KnowledgeGraphVO {
+  topic: string;
+  nodes: { id: number; name: string; description?: string }[];
+  edges: { from: number; to: number; relation: string }[];
 }

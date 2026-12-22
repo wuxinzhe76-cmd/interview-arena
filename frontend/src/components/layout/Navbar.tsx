@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useUserStore } from '@/store/user';
 import { userApi, memoryApi } from '@/lib/api';
-import { Brain, Code2, LogOut, User, CalendarClock } from 'lucide-react';
+import { Brain, Code2, LogOut, User, CalendarClock, Briefcase, GraduationCap } from 'lucide-react';
 
 export function Navbar() {
   const { user, accessToken, logout, loadFromStorage } = useUserStore();
@@ -84,6 +84,20 @@ export function Navbar() {
             className="text-sm font-medium text-ink/70 hover:text-ink transition-colors"
           >
             算法
+          </Link>
+          <Link
+            href="/jobs"
+            className="flex items-center gap-1 text-sm font-medium text-ink/70 hover:text-ink transition-colors"
+          >
+            <Briefcase className="w-3.5 h-3.5" />
+            岗位匹配
+          </Link>
+          <Link
+            href="/tutor"
+            className="flex items-center gap-1 text-sm font-medium text-ink/70 hover:text-ink transition-colors"
+          >
+            <GraduationCap className="w-3.5 h-3.5" />
+            DeepTutor
           </Link>
           <Link
             href="/interview"

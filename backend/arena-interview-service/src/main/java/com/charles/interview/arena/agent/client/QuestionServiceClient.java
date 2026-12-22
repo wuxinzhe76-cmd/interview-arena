@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import com.charles.interview.arena.common.BaseResponse;
+import com.charles.interview.arena.model.dto.internal.OverdueQuestionItem;
 import com.charles.interview.arena.model.dto.internal.QuestionPickRequest;
 import com.charles.interview.arena.model.dto.internal.RetrievalItem;
 import com.charles.interview.arena.model.dto.internal.RetrievalRequest;
@@ -41,4 +42,10 @@ public interface QuestionServiceClient {
     /** 混合检索 + 精排（retrieveKnowledge 工具用） */
     @PostMapping("/retrieval/hybrid")
     BaseResponse<List<RetrievalItem>> hybridRetrieve(@RequestBody RetrievalRequest request);
+
+    /** 用户 FSRS 逾期/到期未复习题列表（模式 4 查漏出题用） */
+    @GetMapping("/memory/overdue/{userId}")
+    BaseResponse<List<OverdueQuestionItem>> getOverdueQuestions(
+            @PathVariable("userId") Long userId,
+            @RequestParam(value = "limit", defaultValue = "20") Integer limit);
 }

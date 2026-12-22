@@ -12,33 +12,44 @@ import reactor.core.publisher.Mono;
 /**
  * 多端适配过滤器（蓝图 §3.1 终端差异化）
  * <p>
- * 统一 X-Client-Type 口径：web / app / wechat_mp。
- * 1. 剥离外部伪造值，归一化后注入可信内部头，下游微服务端无关地读取
- * 2. 非法/缺失值默认 web
- * 3. 响应头回写 X-Client-Type，便于前端/日志按端区分
- * <p>
- * 后续按端差异化（响应裁剪/分页默认值/Token 刷新策略）在此基础上扩展。
+ * 统一 X-Client-Type 口径：web / app / wechat_mp，并注入端型差异化契约头：
+ * <ul>
+ *   <li>{@code X-Client-Type}: 归一化端型</li>
+ *   <li>{@code X-Client-Page-Size}: 默认分页上限（web=20, app/wechat_mp=10，节省移动端流量）</li>
+ *   <li>{@code X-Client-Compact}: 响应精简模式标识（web=false, 移动端=true）</li>
+ * </ul>
+ * 先剥离外部伪造值再注入可信内部头，下游微服务保持端无关。
  */
 @Component
 public class ClientTypeGlobalFilter implements GlobalFilter, Ordered {
 
-    private static final String HEADER = "X-Client-Type";
+    public static final String HEADER_CLIENT_TYPE = "X-Client-Type";
+    public static final String HEADER_PAGE_SIZE = "X-Client-Page-Size";
+    public static final String HEADER_COMPACT = "X-Client-Compact";
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        String raw = exchange.getRequest().getHeaders().getFirst(HEADER);
+        String raw = exchange.getRequest().getHeaders().getFirst(HEADER_CLIENT_TYPE);
         String clientType = normalize(raw);
+        boolean compact = !"web".equals(clientType);
+        String defaultPageSize = compact ? "10" : "20";
 
         ServerHttpRequest request = exchange.getRequest().mutate()
-                .headers(h -> h.set(HEADER, clientType))
+                .headers(h -> {
+                    h.remove(HEADER_PAGE_SIZE);
+                    h.remove(HEADER_COMPACT);
+                    h.set(HEADER_CLIENT_TYPE, clientType);
+                    h.set(HEADER_PAGE_SIZE, defaultPageSize);
+                    h.set(HEADER_COMPACT, String.valueOf(compact));
+                })
                 .build();
-        exchange.getResponse().getHeaders().set(HEADER, clientType);
+        exchange.getResponse().getHeaders().set(HEADER_CLIENT_TYPE, clientType);
         return chain.filter(exchange.mutate().request(request).build());
     }
 
-    private String normalize(String raw) {
+    public String normalize(String raw) {
         if (raw == null) return "web";
-        return switch (raw.toLowerCase()) {
+        return switch (raw.trim().toLowerCase()) {
             case "app", "android", "ios" -> "app";
             case "wechat_mp", "mp", "miniprogram" -> "wechat_mp";
             default -> "web";

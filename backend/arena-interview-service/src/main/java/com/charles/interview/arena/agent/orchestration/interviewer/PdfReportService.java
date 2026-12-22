@@ -2,6 +2,7 @@ package com.charles.interview.arena.agent.orchestration.interviewer;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -9,31 +10,26 @@ import java.util.concurrent.TimeUnit;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.charles.interview.arena.mapper.InterviewRecordMapper;
+import com.charles.interview.arena.mapper.InterviewReportMapper;
 import com.charles.interview.arena.mapper.InterviewSessionMapper;
 import com.charles.interview.arena.model.entity.InterviewRecord;
+import com.charles.interview.arena.model.entity.InterviewReport;
 import com.charles.interview.arena.model.entity.InterviewSession;
+import com.charles.interview.arena.model.enums.InterviewModeEnum;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 面试报告 PDF 生成服务
+ * 面试评估报告生成与持久化服务（V10 interview_report 闭环）
  * <p>
- * 流程：
- * 1. 从 MySQL 加载面试会话 + 所有对话记录
- * 2. 调 LLM 生成结构化评估报告（Markdown 格式）
- * 3. 调 MCP PDF Toolkit 将 Markdown 转为 PDF 文件
- * <p>
- * 超时控制（防止 MQ 消费线程 hang 死）：
- * - 整个生成流程用 CompletableFuture 包裹，60 秒超时
- * - 超时后降级为保存 Markdown 文件（不生成 PDF）
- * - 保证 MQ 消费线程不会被无限阻塞
- * <p>
- * 降级策略：
- * - 正常：LLM 生成评估 -> MCP 生成 PDF -> 返回 PDF 路径
- * - 超时/失败：保存 Markdown 文件 -> 返回 .md 路径
+ * 流程：加载会话与对话记录 -> LLM 生成结构化 JSON 评估 -> 写入 interview_report 表 ->
+ * 更新 interview_session(status=2, score=overallScore)。
+ * 超时（60s）或 LLM 异常时自动降级保存基础复盘报告，确保前端永不无限等待。
  */
 @Slf4j
 @Service
@@ -42,162 +38,234 @@ public class PdfReportService {
 
     private final InterviewSessionMapper sessionMapper;
     private final InterviewRecordMapper recordMapper;
+    private final InterviewReportMapper reportMapper;
     private final ChatClient chatClient;
+    private final ObjectMapper objectMapper;
 
-    /** PDF 生成超时时间（秒） */
     private static final long GENERATE_TIMEOUT_SECONDS = 60;
 
+    private static final String REPORT_SYSTEM_PROMPT = """
+            你是一位资深大厂技术面试评估专家。请基于候选人的完整面试问答记录，输出严格的 JSON（不要 Markdown 代码块包裹），字段如下：
+            {
+              "overallScore": 0到100的整数,
+              "summary": "100字以内的总体评价",
+              "strengths": ["优势1", "优势2"],
+              "weaknesses": ["薄弱点1", "薄弱点2"],
+              "suggestions": ["可落地改进建议1", "可落地改进建议2"],
+              "learningPath": ["建议优先补强主题1", "建议优先补强主题2", "建议优先补强主题3"]
+            }
+            """;
+
     /**
-     * 生成面试报告 PDF（带超时控制）
-     * <p>
-     * 在 MQ Consumer 异步线程中调用，用 CompletableFuture + timeout 防止 hang 死。
-     * 超时或失败时降级为保存 Markdown 文件。
-     *
-     * @param sessionId 面试会话 ID
-     * @return 文件路径（PDF 或 Markdown），失败返回 null
+     * 生成并持久化面试报告（带 60s 超时控制）
      */
     public String generateReportPdf(Long sessionId) {
-        log.info("开始生成面试报告: sessionId={}, 超时={}s", sessionId, GENERATE_TIMEOUT_SECONDS);
-
+        log.info("开始生成并持久化面试报告: sessionId={}, 超时={}s", sessionId, GENERATE_TIMEOUT_SECONDS);
         try {
-            // 用 CompletableFuture 包裹整个生成流程，加超时
             CompletableFuture<String> future = CompletableFuture
-                    .supplyAsync(() -> doGenerateReportPdf(sessionId));
-
-            // get(timeout) 超时抛 TimeoutException，比 or() 兼容性更好
-            String result = future.get(GENERATE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-
-            log.info("报告生成完成: sessionId={}, path={}", sessionId, result);
-            return result;
-
+                    .supplyAsync(() -> doGenerateAndSave(sessionId));
+            return future.get(GENERATE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         } catch (java.util.concurrent.TimeoutException e) {
-            log.error("报告生成超时（{}s），降级为保存 Markdown: sessionId={}",
-                    GENERATE_TIMEOUT_SECONDS, sessionId);
-            return saveMarkdownFallback(sessionId);
+            log.error("报告生成超时（{}s），落库降级报告: sessionId={}", GENERATE_TIMEOUT_SECONDS, sessionId);
+            return saveFallbackReport(sessionId, "AI 评估超时，已生成基础复盘记录");
         } catch (Exception e) {
-            log.error("报告生成异常，降级为保存 Markdown: sessionId={}, error={}",
-                    sessionId, e.getMessage());
-            return saveMarkdownFallback(sessionId);
+            log.error("报告生成异常，落库降级报告: sessionId={}, err={}", sessionId, e.getMessage());
+            return saveFallbackReport(sessionId, "AI 评估暂不可用，已生成基础复盘记录");
         }
     }
 
-    /**
-     * 实际报告生成逻辑（不含超时控制，由外层包裹）
-     * <p>
-     * 流程：MySQL 加载 -> LLM 生成评估 -> MCP 生成 PDF
-     */
-    private String doGenerateReportPdf(Long sessionId) {
-        // 1. 加载面试会话
+    private String doGenerateAndSave(Long sessionId) {
         InterviewSession session = sessionMapper.selectById(sessionId);
         if (session == null) {
             log.error("面试会话不存在: sessionId={}", sessionId);
             return null;
         }
-
-        // 2. 加载所有对话记录
         List<InterviewRecord> records = recordMapper.selectList(
                 new LambdaQueryWrapper<InterviewRecord>()
                         .eq(InterviewRecord::getSessionId, sessionId)
-                        .orderByAsc(InterviewRecord::getRoundNum));
+                        .orderByAsc(InterviewRecord::getRoundNum, InterviewRecord::getId));
 
-        // 3. 生成 Markdown 报告（含 LLM 评估，最耗时的步骤）
-        String markdownReport = generateMarkdownReport(session, records);
-        log.info("Markdown 报告生成完成: sessionId={}, 长度={}", sessionId, markdownReport.length());
-
-        // 4. 调 MCP PDF Toolkit 生成 PDF（第二耗时的步骤）
-        String pdfPath = generatePdfViaMcp(markdownReport, sessionId);
-        return pdfPath;
+        ParsedReport parsed = evaluateWithLlm(records);
+        String markdown = buildMarkdownReport(session, records, parsed);
+        persistReport(session, parsed, markdown);
+        return "db://interview_report/" + sessionId;
     }
 
-    /**
-     * 生成 Markdown 格式的面试报告
-     * <p>
-     * 报告结构：
-     * - 面试概要（时间、轮次、题目数）
-     * - 逐题评估（题目标题 + 候选人回答 + AI 评价）
-     * - 综合评估（ strengths / weaknesses / 建议学习路径）
-     */
-    private String generateMarkdownReport(InterviewSession session, List<InterviewRecord> records) {
-        StringBuilder md = new StringBuilder();
-
-        // 报告头
-        md.append("# 面试评估报告\n\n");
-        md.append(String.format("- 面试时间: %s\n",
-                LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))));
-        md.append(String.format("- 面试模式: %s\n", session.getMode() == 1 ? "指定题库" : "大厂随机"));
-        md.append(String.format("- 对话轮次: %d\n", records.size()));
-        md.append("\n---\n\n");
-
-        // 逐题记录
-        md.append("## 面试记录\n\n");
-        for (InterviewRecord record : records) {
-            String role = "assistant".equals(record.getRole()) ? "面试官" : "候选人";
-            md.append(String.format("### [%s] 第 %d 轮\n", role, record.getRoundNum()));
-            md.append(record.getContent()).append("\n\n");
-        }
-
-        md.append("---\n\n");
-
-        // 调 LLM 生成综合评估（最耗时的步骤，约 10-30 秒）
-        md.append("## AI 综合评估\n\n");
+    private ParsedReport evaluateWithLlm(List<InterviewRecord> records) {
+        String transcript = records.stream()
+                .map(r -> ("assistant".equals(r.getRole()) ? "面试官" : "候选人") + ": " + r.getContent())
+                .reduce("", (a, b) -> a + b + "\n");
         try {
-            String evaluation = chatClient.prompt()
-                    .system("你是一个面试评估专家。请基于以下面试对话记录，生成结构化的面试评估报告，"
-                            + "包括：1. 总体评价（100字内）2. 优势 3. 不足 4. 推荐学习路径。用 Markdown 格式输出。")
-                    .user("面试对话记录：\n" + records.stream()
-                            .map(r -> r.getRole() + ": " + r.getContent())
-                            .reduce("", (a, b) -> a + b + "\n"))
+            String raw = chatClient.prompt()
+                    .system(REPORT_SYSTEM_PROMPT)
+                    .user("以下是完整面试对话记录：\n" + transcript)
                     .call()
                     .content();
-            md.append(evaluation != null ? evaluation : "（评估生成失败）");
+            return parseEvaluationJson(raw);
         } catch (Exception e) {
-            log.error("LLM 评估生成失败: {}", e.getMessage());
-            md.append("（评估生成失败: ").append(e.getMessage()).append("）");
+            log.warn("LLM 结构化评估失败，使用默认降级评分: {}", e.getMessage());
+            return new ParsedReport(
+                    65,
+                    "已完成本轮模拟面试，建议结合问答记录重点复盘追问环节暴露的底层原理细节。",
+                    List.of("具备基本技术表达与问题拆解思路"),
+                    List.of("部分底层原理与边界场景回答深度不足"),
+                    List.of("针对本场追问问题整理标准答题框架", "结合 FSRS 复习中心定期巩固薄弱点"),
+                    List.of("核心原理复盘", "线上故障排查案例整理"));
         }
+    }
 
+    private ParsedReport parseEvaluationJson(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalStateException("LLM 返回空评估");
+        }
+        String cleaned = raw.trim();
+        if (cleaned.startsWith("```")) {
+            int firstNewline = cleaned.indexOf('\n');
+            if (firstNewline > 0) {
+                cleaned = cleaned.substring(firstNewline + 1);
+            }
+            if (cleaned.endsWith("```")) {
+                cleaned = cleaned.substring(0, cleaned.length() - 3);
+            }
+            cleaned = cleaned.trim();
+        }
+        try {
+            JsonNode node = objectMapper.readTree(cleaned);
+            int score = Math.max(0, Math.min(100, node.path("overallScore").asInt(70)));
+            String summary = node.path("summary").asText("本次面试已完成综合评估。");
+            return new ParsedReport(
+                    score,
+                    summary,
+                    toStringList(node.path("strengths")),
+                    toStringList(node.path("weaknesses")),
+                    toStringList(node.path("suggestions")),
+                    toStringList(node.path("learningPath")));
+        } catch (Exception e) {
+            log.warn("评估 JSON 解析失败，降级使用原文作为摘要: {}", e.getMessage());
+            String trimmed = cleaned.length() > 300 ? cleaned.substring(0, 300) : cleaned;
+            return new ParsedReport(70, trimmed, List.of(), List.of(), List.of(), List.of());
+        }
+    }
+
+    private List<String> toStringList(JsonNode arrayNode) {
+        List<String> list = new ArrayList<>();
+        if (arrayNode != null && arrayNode.isArray()) {
+            for (JsonNode item : arrayNode) {
+                String text = item.asText("").trim();
+                if (!text.isEmpty()) {
+                    list.add(text);
+                }
+            }
+        }
+        return list;
+    }
+
+    private String buildMarkdownReport(InterviewSession session, List<InterviewRecord> records, ParsedReport parsed) {
+        InterviewModeEnum modeEnum = InterviewModeEnum.fromValue(session.getMode());
+        String modeLabel = modeEnum != null ? modeEnum.getMessage() : "模拟面试";
+
+        StringBuilder md = new StringBuilder();
+        md.append("# AI 面试综合评估报告\n\n");
+        md.append("- **面试时间**：").append(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))).append("\n");
+        md.append("- **面试模式**：").append(modeLabel).append("\n");
+        md.append("- **综合评分**：**").append(parsed.overallScore()).append(" / 100**\n");
+        md.append("- **问答记录数**：").append(records.size()).append("\n\n");
+        md.append("## 总体评价\n\n").append(parsed.summary()).append("\n\n");
+
+        if (!parsed.strengths().isEmpty()) {
+            md.append("## 亮点与优势\n\n");
+            parsed.strengths().forEach(s -> md.append("- ").append(s).append("\n"));
+            md.append("\n");
+        }
+        if (!parsed.weaknesses().isEmpty()) {
+            md.append("## 薄弱点暴露\n\n");
+            parsed.weaknesses().forEach(w -> md.append("- ").append(w).append("\n"));
+            md.append("\n");
+        }
+        if (!parsed.suggestions().isEmpty()) {
+            md.append("## 改进建议\n\n");
+            parsed.suggestions().forEach(s -> md.append("- ").append(s).append("\n"));
+            md.append("\n");
+        }
+        if (!parsed.learningPath().isEmpty()) {
+            md.append("## 推荐补弱路径\n\n");
+            for (int i = 0; i < parsed.learningPath().size(); i++) {
+                md.append(i + 1).append(". ").append(parsed.learningPath().get(i)).append("\n");
+            }
+            md.append("\n");
+        }
+        md.append("---\n\n## 面试问答回放\n\n");
+        for (InterviewRecord record : records) {
+            String role = "assistant".equals(record.getRole()) ? "面试官" : "候选人";
+            md.append("### [").append(role).append("] 第 ").append(record.getRoundNum()).append(" 轮\n")
+                    .append(record.getContent()).append("\n\n");
+        }
         return md.toString();
     }
 
-    /**
-     * 通过 MCP PDF Toolkit 生成 PDF
-     * <p>
-     * TODO: 接入 Spring AI MCP Client 后替换为真正的 PDF 生成。
-     * 当前临时方案：保存 Markdown 文件。
-     */
-    private String generatePdfViaMcp(String markdown, Long sessionId) {
-        String filePath = "/tmp/interview-report-" + sessionId + ".md";
-        log.info("PDF 生成（临时方案-保存Markdown）: sessionId={}, path={}", sessionId, filePath);
-        return filePath;
+    private void persistReport(InterviewSession session, ParsedReport parsed, String markdown) {
+        InterviewReport existing = reportMapper.selectOne(
+                new LambdaQueryWrapper<InterviewReport>()
+                        .eq(InterviewReport::getSessionId, session.getId()));
+        InterviewReport report = existing != null ? existing : new InterviewReport();
+        report.setSessionId(session.getId());
+        report.setUserId(session.getUserId());
+        report.setMode(session.getMode());
+        report.setOverallScore(parsed.overallScore());
+        report.setSummary(parsed.summary());
+        report.setStrengthsJson(toJsonQuietly(parsed.strengths()));
+        report.setWeaknessesJson(toJsonQuietly(parsed.weaknesses()));
+        report.setSuggestionsJson(toJsonQuietly(parsed.suggestions()));
+        report.setLearningPathJson(toJsonQuietly(parsed.learningPath()));
+        report.setMarkdownContent(markdown);
+
+        if (existing == null) {
+            reportMapper.insert(report);
+        } else {
+            reportMapper.updateById(report);
+        }
+
+        // 更新会话状态为 2（已生成报告）并回写综合分
+        session.setStatus(2);
+        session.setScore(parsed.overallScore());
+        sessionMapper.updateById(session);
+        log.info("面试报告已入库并更新会话状态: sessionId={}, score={}", session.getId(), parsed.overallScore());
     }
 
-    /**
-     * 超时降级：保存 Markdown 文件
-     * <p>
-     * 当报告生成超时或失败时，至少保证有一份 Markdown 文件可用。
-     * 不调 LLM（可能就是 LLM 导致的超时），只拼纯文本对话记录。
-     */
-    private String saveMarkdownFallback(Long sessionId) {
+    private String saveFallbackReport(Long sessionId, String summary) {
         try {
+            InterviewSession session = sessionMapper.selectById(sessionId);
+            if (session == null) {
+                return null;
+            }
             List<InterviewRecord> records = recordMapper.selectList(
                     new LambdaQueryWrapper<InterviewRecord>()
                             .eq(InterviewRecord::getSessionId, sessionId)
-                            .orderByAsc(InterviewRecord::getRoundNum));
-
-            StringBuilder md = new StringBuilder();
-            md.append("# 面试记录（降级版 - 生成超时）\n\n");
-            for (InterviewRecord record : records) {
-                String role = "assistant".equals(record.getRole()) ? "面试官" : "候选人";
-                md.append(String.format("### [%s] 第 %d 轮\n", role, record.getRoundNum()));
-                md.append(record.getContent()).append("\n\n");
-            }
-
-            String filePath = "/tmp/interview-report-" + sessionId + "-fallback.md";
-            log.info("降级 Markdown 已保存: sessionId={}, path={}", sessionId, filePath);
-            return filePath;
-
+                            .orderByAsc(InterviewRecord::getRoundNum, InterviewRecord::getId));
+            ParsedReport fallback = new ParsedReport(
+                    60, summary, List.of(), List.of("建议手动复盘下方对话记录"), List.of(), List.of());
+            String md = buildMarkdownReport(session, records, fallback);
+            persistReport(session, fallback, md);
+            return "db://interview_report/" + sessionId + "#fallback";
         } catch (Exception e) {
-            log.error("降级 Markdown 保存也失败: sessionId={}, error={}", sessionId, e.getMessage());
+            log.error("降级报告落库也失败: sessionId={}, err={}", sessionId, e.getMessage());
             return null;
         }
     }
+
+    private String toJsonQuietly(Object obj) {
+        try {
+            return objectMapper.writeValueAsString(obj);
+        } catch (Exception e) {
+            return "[]";
+        }
+    }
+
+    private record ParsedReport(
+            int overallScore,
+            String summary,
+            List<String> strengths,
+            List<String> weaknesses,
+            List<String> suggestions,
+            List<String> learningPath) {}
 }

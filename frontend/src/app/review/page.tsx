@@ -5,8 +5,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useUserStore } from '@/store/user';
 import { memoryApi } from '@/lib/api';
-import type { CardDetailVO, HeatmapDay, MemoryStats, TodayReviewItem } from '@/types';
-import { CalendarClock, Flame, Loader2, Timer, TrendingUp, ChevronDown, ChevronUp, BellRing } from 'lucide-react';
+import type {
+  CardDetailVO, HeatmapDay, MemoryStats, TodayReviewItem,
+  ReviewSessionQuestionVO, ReviewSessionAnswerVO,
+} from '@/types';
+import {
+  CalendarClock, Flame, Loader2, Timer, TrendingUp, ChevronDown, ChevronUp,
+  BellRing, Sparkles, Send, CheckCircle2, X,
+} from 'lucide-react';
 
 const STATE_LABEL: Record<number, string> = { 0: '新学', 1: '学习中', 2: '复习中', 3: '重学中' };
 
@@ -80,6 +86,15 @@ export default function ReviewCenterPage() {
   const [savingTime, setSavingTime] = useState(false);
   const [timeSaved, setTimeSaved] = useState(false);
 
+  // 复习 Agent 连续会话状态（里程碑 B）
+  const [reviewSessionId, setReviewSessionId] = useState<string | null>(null);
+  const [currentReviewQ, setCurrentReviewQ] = useState<ReviewSessionQuestionVO | null>(null);
+  const [reviewAnswer, setReviewAnswer] = useState('');
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewFeedback, setReviewFeedback] = useState<ReviewSessionAnswerVO | null>(null);
+  const [reviewStartTs, setReviewStartTs] = useState<number>(Date.now());
+  const [reviewErr, setReviewErr] = useState('');
+
   useEffect(() => {
     if (!accessToken) {
       router.push('/login');
@@ -132,6 +147,68 @@ export default function ReviewCenterPage() {
     }
   };
 
+  const startAgentReview = async () => {
+    setReviewBusy(true);
+    setReviewErr('');
+    setReviewFeedback(null);
+    setReviewAnswer('');
+    try {
+      const res = await memoryApi.startReviewSession(10);
+      if (res.code === 0 && res.data && !res.data.empty && res.data.currentQuestion) {
+        setReviewSessionId(res.data.sessionId);
+        setCurrentReviewQ(res.data.currentQuestion);
+        setReviewStartTs(Date.now());
+      } else {
+        setReviewErr('今日暂无到期复习项');
+      }
+    } catch (e: any) {
+      setReviewErr(e.message || '启动复习会话失败');
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const submitAgentAnswer = async () => {
+    if (!reviewSessionId || !reviewAnswer.trim()) return;
+    setReviewBusy(true);
+    setReviewErr('');
+    const elapsed = Math.max(1, Math.round((Date.now() - reviewStartTs) / 1000));
+    try {
+      const res = await memoryApi.answerReviewSession({
+        sessionId: reviewSessionId,
+        answer: reviewAnswer.trim(),
+        durationSeconds: elapsed,
+      });
+      if (res.code === 0 && res.data) {
+        setReviewFeedback(res.data);
+        setReviewAnswer('');
+        if (res.data.completed) {
+          setCurrentReviewQ(null);
+          // 刷新统计与队列
+          const [s, t] = await Promise.all([memoryApi.stats(), memoryApi.todayReview()]);
+          setStats(s.data);
+          setToday(t.data);
+        } else if (res.data.nextQuestion) {
+          setCurrentReviewQ(res.data.nextQuestion);
+          setReviewStartTs(Date.now());
+        }
+      } else {
+        setReviewErr(res.message || '提交失败');
+      }
+    } catch (e: any) {
+      setReviewErr(e.message || '提交失败');
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const closeAgentReview = () => {
+    setReviewSessionId(null);
+    setCurrentReviewQ(null);
+    setReviewFeedback(null);
+    setReviewErr('');
+  };
+
   const fmtTotal = (s: number) =>
     s >= 3600 ? `${(s / 3600).toFixed(1)} 小时` : `${Math.floor(s / 60)} 分钟`;
 
@@ -143,8 +220,93 @@ export default function ReviewCenterPage() {
     <div className="animate-fade-in max-w-5xl mx-auto">
       <div className="flex items-center justify-between mb-6">
         <h1 className="font-display text-3xl font-bold">复习中心</h1>
-        <Link href="/problems" className="text-sm text-accent hover:text-accent-dark">去题库 →</Link>
+        <div className="flex items-center gap-3">
+          {today.length > 0 && !reviewSessionId && (
+            <button
+              onClick={startAgentReview}
+              disabled={reviewBusy}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-ink text-cream text-sm font-medium hover:bg-ink/90 disabled:opacity-50"
+            >
+              {reviewBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+              开始今日复习（AI 变式追问）
+            </button>
+          )}
+          <Link href="/problems" className="text-sm text-accent hover:text-accent-dark">去题库 →</Link>
+        </div>
       </div>
+
+      {/* 复习 Agent 连续会话面板（里程碑 B） */}
+      {reviewErr && (
+        <div className="mb-4 px-4 py-2.5 rounded-xl bg-red-50 border border-red-200 text-sm text-red-600">
+          {reviewErr}
+        </div>
+      )}
+      {reviewSessionId && (
+        <div className="mb-6 bg-white rounded-2xl border-2 border-accent/40 p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-surface-border pb-3">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-accent" />
+              <span className="font-bold text-sm">复习 Agent 连续会话（防背位置变式提问 + FSRS 自动调期）</span>
+            </div>
+            <button onClick={closeAgentReview} className="p-1 rounded-lg hover:bg-surface-subtle">
+              <X className="w-4 h-4 text-ink/50" />
+            </button>
+          </div>
+
+          {reviewFeedback && (
+            <div className="p-4 rounded-xl bg-surface-subtle/70 border border-surface-border space-y-2 text-xs">
+              <div className="flex items-center justify-between font-bold text-sm">
+                <span>上题得分：{reviewFeedback.evaluation.score} 分</span>
+                <span className="text-accent">下次复习：+{reviewFeedback.evaluation.intervalDays} 天</span>
+              </div>
+              <p className="text-ink/80">{reviewFeedback.evaluation.feedback}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {(reviewFeedback.evaluation.hitPoints || []).map((p, i) => (
+                  <span key={`h-${i}`} className="px-2 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-200">✓ {p}</span>
+                ))}
+                {(reviewFeedback.evaluation.missingPoints || []).map((p, i) => (
+                  <span key={`m-${i}`} className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">缺口：{p}</span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {currentReviewQ ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs text-ink/50">
+                <span>进度：{currentReviewQ.index} / {currentReviewQ.total}</span>
+                <span>原题：{currentReviewQ.originalTitle}</span>
+              </div>
+              <div className="p-4 rounded-xl bg-accent-light/50 border border-accent/20 text-sm font-medium leading-relaxed">
+                {currentReviewQ.variantPrompt}
+              </div>
+              <textarea
+                value={reviewAnswer}
+                onChange={(e) => setReviewAnswer(e.target.value)}
+                rows={4}
+                placeholder="用自己的话作答，AI 将按核心考点评分并更新你的 FSRS 遗忘曲线..."
+                className="w-full px-4 py-3 rounded-xl border border-surface-border bg-surface-subtle text-sm resize-none"
+              />
+              <button
+                onClick={submitAgentAnswer}
+                disabled={reviewBusy || !reviewAnswer.trim()}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-ink text-cream text-sm font-medium disabled:opacity-50"
+              >
+                {reviewBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                提交并进入下一题
+              </button>
+            </div>
+          ) : (
+            <div className="py-6 text-center space-y-2">
+              <CheckCircle2 className="w-8 h-8 text-green-600 mx-auto" />
+              <div className="font-bold">今日复习会话已全部完成！</div>
+              <p className="text-xs text-ink/60">
+                共完成 {reviewFeedback?.completedCount ?? 0} 题，本场平均分 {reviewFeedback?.avgScore ?? 0} 分，FSRS 曲线已更新。
+              </p>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 统计卡片 */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">

@@ -1,5 +1,6 @@
 package com.charles.interview.arena.admin.controller;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -28,13 +29,16 @@ import com.charles.interview.arena.common.ResultUtils;
 import com.charles.interview.arena.exception.BusinessException;
 import com.charles.interview.arena.mapper.QuestionBankQuestionMapper;
 import com.charles.interview.arena.mapper.QuestionMapper;
+import com.charles.interview.arena.mapper.UserMemoryCardMapper;
 import com.charles.interview.arena.mapper.UserQuestionMasteryMapper;
 import com.charles.interview.arena.model.dto.internal.MasteryItem;
+import com.charles.interview.arena.model.dto.internal.OverdueQuestionItem;
 import com.charles.interview.arena.model.dto.internal.QuestionPickRequest;
 import com.charles.interview.arena.model.dto.internal.RetrievalItem;
 import com.charles.interview.arena.model.dto.internal.RetrievalRequest;
 import com.charles.interview.arena.model.entity.Question;
 import com.charles.interview.arena.model.entity.QuestionBankQuestion;
+import com.charles.interview.arena.model.entity.UserMemoryCard;
 import com.charles.interview.arena.model.entity.UserQuestionMastery;
 
 import lombok.RequiredArgsConstructor;
@@ -60,6 +64,7 @@ public class InternalApiController {
     private final QuestionBankQuestionMapper questionBankQuestionMapper;
     private final QuestionMapper questionMapper;
     private final UserQuestionMasteryMapper masteryMapper;
+    private final UserMemoryCardMapper memoryCardMapper;
     private final HybridRetriever hybridRetriever;
     private final RerankService rerankService;
 
@@ -193,6 +198,41 @@ public class InternalApiController {
                     q != null ? q.getTags() : Collections.emptyList(),
                     score, row.getReviewCount());
         }).toList();
+        return ResultUtils.success(items);
+    }
+
+    /** 用户 FSRS 到期/逾期未复习题列表（供面试模式 4 查漏优先出题） */
+    @GetMapping("/memory/overdue/{userId}")
+    public BaseResponse<List<OverdueQuestionItem>> overdueQuestions(
+            @PathVariable("userId") Long userId,
+            @RequestParam(value = "limit", defaultValue = "20") Integer limit,
+            @RequestHeader(value = "X-Internal-Token", required = false) String token) {
+        checkToken(token);
+        int queryLimit = Math.min(limit != null ? limit : 20, 50);
+        List<UserMemoryCard> cards = memoryCardMapper.selectList(
+                new LambdaQueryWrapper<UserMemoryCard>()
+                        .eq(UserMemoryCard::getUserId, userId)
+                        .le(UserMemoryCard::getNextReviewAt, LocalDateTime.now())
+                        .orderByAsc(UserMemoryCard::getNextReviewAt)
+                        .last("LIMIT " + queryLimit));
+        if (cards.isEmpty()) {
+            return ResultUtils.success(Collections.emptyList());
+        }
+        List<Long> qids = cards.stream().map(UserMemoryCard::getQuestionId).toList();
+        Map<Long, Question> qMap = questionMapper.selectBatchIds(qids).stream()
+                .collect(Collectors.toMap(Question::getId, Function.identity()));
+        List<OverdueQuestionItem> items = cards.stream()
+                .map(c -> {
+                    Question q = qMap.get(c.getQuestionId());
+                    return new OverdueQuestionItem(
+                            c.getQuestionId(),
+                            q != null ? q.getTitle() : "",
+                            c.getState(),
+                            c.getStability(),
+                            c.getLapses(),
+                            c.getNextReviewAt());
+                })
+                .toList();
         return ResultUtils.success(items);
     }
 }
