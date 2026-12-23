@@ -77,21 +77,46 @@ jobs:
             fi
             echo "::notice::[2/4] 镜像构建完成"
 
-            echo "::notice::[3/4] 启动/重建服务"
+            echo "::notice::[3/4] 启动/重建核心服务（不阻塞于 DeepTutor 镜像拉取）"
             # 彻底下线历史自研 arena-deeptutor-service，替换为官方 HKUDS/DeepTutor
             docker rm -f arena-deeptutor-service >/dev/null 2>&1 || true
             for c in agent-insight-kafka agent-insight-clickhouse agent-insight-dashboard; do
               docker rm -f "$c" >/dev/null 2>&1 || true
             done
-            if ! docker compose up -d --remove-orphans > /tmp/agent-up.log 2>&1; then
+            CORE_SERVICES="nacos arena-gateway arena-auth-service arena-question-service arena-interview-service arena-job-service frontend nginx agent-insight-kafka agent-insight-clickhouse agent-insight-dashboard"
+            if ! docker compose up -d --remove-orphans $CORE_SERVICES > /tmp/agent-up.log 2>&1; then
               echo "::error::UP_FAILED $(tail -n 30 /tmp/agent-up.log | tr '\n' '|')"
               exit 1
             fi
             # nginx.conf 是单文件 bind mount，git 替换文件后容器仍指向旧 inode，
-            # 必须强制重建 nginx 容器，确保加载最新配置
+            # 必须强制重建 nginx 容器，确保加载最新配置（含 3782 DeepTutor 统一网关入口）
             docker compose up -d --force-recreate --no-deps nginx
             docker compose exec -T nginx nginx -t
-            echo "::notice::[3/4] 容器已启动，Nginx 已重建并校验配置"
+            echo "::notice::[3/4] 核心容器已启动，Nginx 已重建并校验配置"
+
+            echo "::notice::[3.2/4] 准备并启动官方 HKUDS/DeepTutor 镜像"
+            if ! docker image inspect ghcr.io/hkuds/deeptutor:latest >/dev/null 2>&1; then
+              PULLED_DT=0
+              for mirror in "ghcr.nju.edu.cn/hkuds/deeptutor:latest" "ghcr.m.daocloud.io/hkuds/deeptutor:latest" "ghcr.io/hkuds/deeptutor:latest"; do
+                echo "::notice::尝试拉取 DeepTutor 镜像: $mirror"
+                if timeout 420 docker pull "$mirror" > /tmp/dt-pull.log 2>&1; then
+                  if [ "$mirror" != "ghcr.io/hkuds/deeptutor:latest" ]; then
+                    docker tag "$mirror" ghcr.io/hkuds/deeptutor:latest
+                  fi
+                  PULLED_DT=1
+                  echo "::notice::DeepTutor 镜像就绪（来源: $mirror）"
+                  break
+                else
+                  echo "::warning::拉取失败 $mirror: $(tail -n 5 /tmp/dt-pull.log | tr '\n' '|')"
+                fi
+              done
+              if [ "$PULLED_DT" -ne 1 ]; then
+                echo "::warning::未能拉取 HKUDS/DeepTutor 镜像，核心服务已正常上线，请稍后手动拉取"
+              fi
+            fi
+            if docker image inspect ghcr.io/hkuds/deeptutor:latest >/dev/null 2>&1; then
+              docker compose up -d --no-deps hkuds-deeptutor > /tmp/dt-up.log 2>&1 || echo "::warning::hkuds-deeptutor 启动告警: $(tail -n 10 /tmp/dt-up.log | tr '\n' '|')"
+            fi
 
             echo "::notice::[3.5/4] 安装并启动宿主机 Collector"
             python3 -m venv /root/agent-insight-venv >/tmp/agent-venv.log 2>&1 || true

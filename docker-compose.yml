@@ -211,6 +211,7 @@ services:
   # ==================== 官方 HKUDS/DeepTutor（仅内网暴露，由 arena-gateway 统一 SSO 鉴权） ====================
   hkuds-deeptutor:
     image: ghcr.io/hkuds/deeptutor:latest
+    pull_policy: if_not_present
     container_name: hkuds-deeptutor
     restart: unless-stopped
     environment:
