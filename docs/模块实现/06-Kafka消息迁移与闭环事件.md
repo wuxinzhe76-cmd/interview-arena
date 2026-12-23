@@ -9,17 +9,16 @@
 
 - 异步解耦：判题、记忆抽取、报告生成不阻塞 HTTP 主链路。
 - 跨语言事件总线：Java（spring-kafka）与 Python（aiokafka）通过统一 JSON 信封互通。
-- 闭环骨架：`job.target.selected → 学习路径 → tutor.knowledge.learned → FSRS 建卡 → 面试 → interview.report.ready → 反哺匹配分/补弱清单`。
+- 闭环骨架：`job.target.selected → 目标岗位锁定 → 面试 → interview.report.ready → 报告落库/画像整合/反哺岗位匹配分`。
 
 ## 关键文件
 
 - `backend/arena-question-service/.../judge/mq/JudgeMqConfig.java`、`JudgeProducer.java`、`JudgeConsumer.java`
-- `backend/arena-question-service/.../memory/mq/MemoryMqConfig.java`、`MemoryExtractEvent.java`、`MemoryExtractConsumer.java`、`TutorLearnedConsumer.java`
+- `backend/arena-question-service/.../memory/mq/MemoryMqConfig.java`、`MemoryExtractEvent.java`、`MemoryExtractConsumer.java`
 - `backend/arena-question-service/.../memory/service/MemoryCardService.java`（extract 事件生产方）
 - `backend/arena-interview-service/.../orchestration/interviewer/InterviewKafkaConfig.java`、`KafkaReportProducer.java`、`KafkaReportConsumer.java`
 - `services-python/common/kafka_bus.py`（KafkaBus + build_event 信封 + topic 常量）
 - `services-python/arena-job-service/app/events.py`、`app/routers/targets.py`
-- `services-python/arena-deeptutor-service/app/events.py`、`app/routers/lesson.py`
 - `docker-compose.yml`（agent-insight-kafka 双监听器）
 
 ## 实现要点
@@ -30,9 +29,8 @@
 |---|---|---|---|---|
 | arena.judge.submit | 3 | JudgeProducer（question） | JudgeConsumer（arena-judge） | submissionId 字符串（key 也是它） |
 | arena.memory.extract | 3 | MemoryCardService（question） | MemoryExtractConsumer（arena-memory-extract） | MemoryExtractEvent JSON |
-| arena.interview.report.ready | 3 | KafkaReportProducer（interview） | KafkaReportConsumer（arena-interview-report）；Python job/tutor（group=服务名） | Java 侧 {sessionId,userId,timestamp}；Python 处理器兼容 weakPoints/reportId 等扩展字段 |
-| arena.tutor.knowledge.learned | - | Python tutor lesson.py | TutorLearnedConsumer（arena-tutor-learned） | build_event 信封 + knowledgePoint/topic/relatedTags/score |
-| arena.job.target.selected | - | Python job targets.py | Python tutor events.py | 信封 + jobId/jobTitle/skills/resumeSkills/jdText |
+| arena.interview.report.ready | 3 | KafkaReportProducer（interview） | KafkaReportConsumer（arena-interview-report）；Python job（group=arena-job-service） | Java 侧 {sessionId,userId,timestamp}；Python 处理器兼容 weakPoints/reportId 等扩展字段 |
+| arena.job.target.selected | - | Python job targets.py | 扩展订阅方 | 信封 + jobId/jobTitle/skills/resumeSkills/jdText |
 | arena.interview.question.events | 3 | （预留，后续迭代） | - | InterviewKafkaConfig 已建 topic |
 | arena.observability.traces | - | 可观测链路 | ClickHouse 链路 | kafka_bus.py 常量 |
 
@@ -80,13 +78,9 @@ spring-kafka JsonSerializer 内部的 ObjectMapper 默认没注册 JavaTimeModul
 
 ### 5. 报告事件：异步发送防 504 + 跨语言消费
 
-KafkaReportProducer：`@Async` 独立线程 + `orTimeout(3, SECONDS)` + whenComplete 记日志，Kafka 挂了只降级告警，HTTP 主线程立即返回（曾因同步等 metadata 导致 504）。Java 消费者做 consolidate + PDF；Python job 的 handle_report_ready 把命中 JD 技能的薄弱点每个 -2 分下调匹配分；Python tutor 按 `eventType` 分发（Java 现产的最小载荷 {sessionId,userId,timestamp} 无 weakPoints，Python 侧字段按可选处理，扩展字段属后续迭代）。
+KafkaReportProducer：`@Async` 独立线程 + `orTimeout(3, SECONDS)` + whenComplete 记日志，Kafka 挂了只降级告警，HTTP 主线程立即返回（曾因同步等 metadata 导致 504）。Java 消费者做 consolidate + 报告落库；Python job 的 handle_report_ready 把命中 JD 技能的薄弱点每个 -2 分下调匹配分。
 
-### 6. 学习闭环：TutorLearnedConsumer 适配 Python 信封
-
-Python 发扁平信封（userId 驼峰），消费者兼容 `user_id`/`userId` 两种写法；题目关联优先级：显式 `question_ids` → 按 topic/knowledgePoint/relatedTags **标题 like 匹配兜底（每关键词 LIMIT 3）**；建卡调 `memoryCardService.markMemorized`（口径同"已背诵"：首次验证复习强制 1 天内）。消费异常 catch 记日志不抛出（建卡失败可容忍，不进重试）。
-
-### 7. 双监听器（容器网络的关键配置）
+### 6. 双监听器（容器网络的关键配置）
 
 ```yaml
 KAFKA_LISTENERS: EXTERNAL://0.0.0.0:9092,INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093

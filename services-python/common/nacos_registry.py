@@ -1,6 +1,6 @@
 """Nacos 注册与心跳（nacos-sdk-python 经典同步 SDK + asyncio 后台心跳）。
 
-Spring Cloud Gateway 按服务名 arena-job-service / arena-deeptutor-service 路由。
+Spring Cloud Gateway 按服务名 arena-job-service 路由。
 Nacos 不可用时仅告警，不影响服务本体启动。
 """
 import asyncio

@@ -78,6 +78,8 @@ jobs:
             echo "::notice::[2/4] 镜像构建完成"
 
             echo "::notice::[3/4] 启动/重建服务"
+            # 彻底下线历史自研 arena-deeptutor-service，替换为官方 HKUDS/DeepTutor
+            docker rm -f arena-deeptutor-service >/dev/null 2>&1 || true
             for c in agent-insight-kafka agent-insight-clickhouse agent-insight-dashboard; do
               docker rm -f "$c" >/dev/null 2>&1 || true
             done
@@ -144,7 +146,7 @@ jobs:
             if [ "$HEALTH_OK" -ne 1 ]; then
               echo "::error::健康检查失败，输出最近日志"
               docker compose ps
-              docker compose logs --tail=100 arena-gateway arena-auth-service arena-question-service arena-interview-service arena-job-service arena-deeptutor-service frontend nginx
+              docker compose logs --tail=100 arena-gateway arena-auth-service arena-question-service arena-interview-service arena-job-service hkuds-deeptutor frontend nginx
               exit 1
             fi
 
@@ -153,7 +155,8 @@ jobs:
             fi
 
             AGENT_HEALTH=$(curl -s -o /dev/null -w '%{http_code}' -m 10 http://127.0.0.1/agent-health || echo fail)
-            echo "::notice::[诊断] Agent-Insight Collector health=$AGENT_HEALTH"
+            DT_HEALTH=$(docker exec hkuds-deeptutor curl -s -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1:8001/health/ready 2>/dev/null || echo starting)
+            echo "::notice::[诊断] Agent-Insight Collector health=$AGENT_HEALTH, HKUDS/DeepTutor ready=$DT_HEALTH"
 
             docker image prune -f
             echo "::notice::部署完成 $(date)"

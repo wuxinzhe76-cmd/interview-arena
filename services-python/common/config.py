@@ -9,7 +9,7 @@ class CommonSettings(BaseSettings):
     service_name: str = "arena-service"
     service_port: int = 8000
 
-    # MySQL（按服务逻辑分库：db_job / db_tutor）
+    # MySQL（招聘服务共享库）
     mysql_host: str = "localhost"
     mysql_port: int = 3306
     mysql_user: str = "root"

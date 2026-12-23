@@ -10,7 +10,7 @@
 - **题目数据的唯一属主**：question / question_bank / test_case / submission 等表的业务写入只发生在本服务；面试服务经 Feign 内部接口访问（文档 07）。
 - **RAG 能力中心**：混合检索（向量+BM25+RRF）、Cross-Encoder 精排、语义缓存、询问助手（Quick Ask ReAct Agent）。
 - **判题**：Kafka 异步判题 + Docker 代码沙箱。
-- **复习记忆**：FSRS 间隔重复、记忆卡、旁路 LLM 记忆抽取、学习闭环消费（TutorLearnedConsumer）。
+- **复习记忆**：FSRS 间隔重复、记忆卡、旁路 LLM 记忆抽取、复习 Agent 变式追问会话。
 - **schema 属主**：全库 Flyway V1~V9 由本服务独占执行，其他服务只读写数据不管迁移。
 
 ## 关键文件
@@ -22,7 +22,7 @@
 - `.../agent/orchestration/ask/QuickAskService.java`、`AgenticRagService.java`
 - `.../agent/rag/service/HybridRetriever.java`、`BM25Retriever.java`、`RerankService.java`、`QueryRewriteTransformer.java`、`LostInTheMiddleRearranger.java`、`DocumentDeduplicator.java`、`QuestionSearchService.java`、`PdfImportService.java`、`RagService.java`、`RagEvaluator.java`、`RagGapDetectionService.java`、`UserKnowledgeBaseService.java`
 - `.../judge/mq/JudgeProducer.java`、`JudgeConsumer.java`、`JudgeMqConfig.java`；`.../judge/codesandbox/DockerCodeSandbox.java`、`impl/MockCodeSandbox.java`
-- `.../memory/service/MemoryCardService.java`、`AnswerScoreService.java`；`.../memory/fsrs/FsrsCalculator.java`；`.../memory/mq/MemoryExtractConsumer.java`、`TutorLearnedConsumer.java`
+- `.../memory/service/MemoryCardService.java`、`AnswerScoreService.java`、`ReviewSessionService.java`；`.../memory/fsrs/FsrsCalculator.java`；`.../memory/mq/MemoryExtractConsumer.java`
 - `backend/arena-question-service/src/main/resources/db/migration/V1__create_user_table.sql` ~ `V9__create_memory_review_tables.sql`
 - `backend/arena-question-service/src/main/resources/application.yaml`
 
@@ -64,7 +64,7 @@ QuickAskService 是题库域的 ReAct Agent，工具白名单 `retrieveKnowledge
 - `POST /question/pick`：**抽题 SQL 从面试服务 PickQuestionTool 下沉至此**。三级策略：topic 模糊匹配（`like(Question::getTitle, topic).last("ORDER BY RAND() LIMIT 1")`，记忆驱动薄弱点出题）→ mode=1 指定题库（排除 excludeIds）→ 全库随机。
 - `GET /question/list`：keyword 可选，limit 上限钳制 100。
 - `POST /retrieval/hybrid`：HybridRetriever + RerankService，返回 `RetrievalItem(questionId,title,content,answer,tags,score)`。
-- `GET /mastery/{userId}`：user_question_mastery 映射 MasteryItem，状态→分数：mastered=1.0 / learning=0.5 / weak=0.2 / 其他=0.3（DeepTutor Gap 分析数据源）。
+- `GET /mastery/{userId}`：user_question_mastery 映射 MasteryItem，状态→分数：mastered=1.0 / learning=0.5 / weak=0.2 / 其他=0.3（供跨服务薄弱点分析使用）。
 
 ### 5. 判题子域（Kafka 异步）
 
@@ -72,7 +72,7 @@ JudgeController 收提交 → JudgeProducer 发 submissionId 字符串到 `arena
 
 ### 6. FSRS 复习记忆子域
 
-MemoryCardService 三级行为信号：**浏览心跳（弱）**只累计停留秒数标记候选；**点击已背诵（中）**立即建卡但「首次验证复习强制排在 1 天内」（声明与验证分离，`reviewCard(..., LocalDateTime.now().plusDays(1))`）；**提交答案（强）**LLM 评分→FSRS 更新→写流水→发 `arena.memory.extract` 异步抽取。FSRS 更新走 version 乐观锁条件 UPDATE，冲突重读重试最多 3 次。TutorLearnedConsumer 消费 Python 学习闭环事件自动建卡（文档 06）。
+MemoryCardService 三级行为信号：**浏览心跳（弱）**只累计停留秒数标记候选；**点击已背诵（中）**立即建卡但「首次验证复习强制排在 1 天内」（声明与验证分离，`reviewCard(..., LocalDateTime.now().plusDays(1))`）；**提交答案（强）**LLM 评分→FSRS 更新→写流水→发 `arena.memory.extract` 异步抽取。FSRS 更新走 version 乐观锁条件 UPDATE，冲突重读重试最多 3 次。
 
 ### 7. Flyway 归属（为什么放题库服务）
 

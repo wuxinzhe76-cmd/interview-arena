@@ -15,7 +15,6 @@ from .context import get_trace_id
 
 # 核心领域事件 Topic
 TOPIC_JOB_TARGET_SELECTED = "arena.job.target.selected"
-TOPIC_TUTOR_KNOWLEDGE_LEARNED = "arena.tutor.knowledge.learned"
 TOPIC_INTERVIEW_REPORT_READY = "arena.interview.report.ready"
 TOPIC_JUDGE_SUBMIT = "arena.judge.submit"
 TOPIC_OBSERVABILITY_TRACES = "arena.observability.traces"

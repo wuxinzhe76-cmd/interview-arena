@@ -10,7 +10,7 @@
 - 落实微服务边界：**题目数据访问只发生在题库服务**。面试服务不再直连题库域 Service/Mapper，抽题 SQL、混合检索链路整体下沉到题库服务。
 - 契约集中管理：请求/响应 record 放 common，两端引用同一份类，编译期保证口径一致。
 - 服务间鉴权：不走用户 JWT，用 `X-Internal-Token` 共享密钥（环境变量 INTERNAL_TOKEN）。
-- Python 侧对应物：httpx 直调内部 REST 接口（tutor→job），透传可信头。
+- 跨服务 HTTP 对照：`arena-interview-service` 通过 `RestClient` 调用 `arena-job-service` 内部目标岗位接口（`GET /api/job/internal/target/{user_id}`）。
 
 ## 关键文件
 
@@ -23,7 +23,7 @@
 - `backend/arena-common/.../model/dto/internal/MasteryItem.java`
 - `backend/arena-common/.../common/JwtInterceptor.java`（白名单放行 /api/internal）
 - 调用点：`.../agent/tool/impl/PickQuestionTool.java`、`GetQuestionDetailTool.java`、`RetrieveKnowledgeTool.java`、`.../agent/mcp/McpInterviewTools.java`
-- Python 对照：`services-python/arena-deeptutor-service/app/services/gap_service.py`、`services-python/arena-job-service/app/routers/targets.py`
+- 跨服务调用对照：`backend/arena-interview-service/.../strategy/JobServiceClient.java`、`services-python/arena-job-service/app/routers/targets.py`
 
 ## 实现要点
 
@@ -102,9 +102,9 @@ private void checkToken(String token) {
 
 改造原则：**数据访问逻辑跟着数据属主走，业务编排留在调用方**。PickQuestionTool 的「记忆驱动出题 + 工作记忆一致性更新」是面试域逻辑，留在面试服务；「怎么抽题」是题库域逻辑，下沉。
 
-### 6. Python 侧的服务间同步调用（对照）
+### 6. 面试服务调 Python 招聘服务（内部 REST 对照）
 
-tutor 的 gap_service.fetch_target_payload 用 httpx 调 job 服务 `GET /api/job/internal/target/{user_id}`，透传 `X-Trace-Id` / `X-User-Id` 可信头，10s 超时，失败抛 BusinessException。该内部路径同样不在网关 `/api/job/**` 的对外语义里暴露给前端使用（供服务间拉取结构化 JD）。
+`arena-interview-service` 的模式 3（JD + 简历模拟面试）调用 `arena-job-service` 的 `GET /api/job/internal/target/{user_id}` 拉取当前锁定岗位与简历技能，透传 `X-Internal-Token` 与 `X-Trace-Id`，实现 Java 面试编排与 Python 招聘域的数据解耦。
 
 ## 配置说明
 
@@ -132,21 +132,9 @@ private Question pickQuestion(InterviewModeEnum mode, Long bankId, Set<String> e
 
 excludeIds 来自面试服务自己的工作记忆 `memoryFacade.getUsedQuestions(sessionId)`——会话状态留在调用方，正交于下沉的数据逻辑。
 
-### 8. Python httpx 内部调用实样（gap_service.fetch_target_payload）
+### 8. 跨服务内部调用要点
 
-```python
-url = f"{settings.job_service_url}/api/job/internal/target/{user_id}"
-async with httpx.AsyncClient(timeout=10) as client:
-    resp = await client.get(url, headers={
-        "X-Trace-Id": get_trace_id(), "X-User-Id": str(user_id),
-    })
-    resp.raise_for_status()
-    body = resp.json()
-if body.get("code") != 0 or not body.get("data"):
-    raise BusinessException(ErrorCode.NOT_FOUND_ERROR, "请先在招聘服务锁定目标岗位")
-```
-
-与 Java Feign 对照：Feign 有声明式接口 + LoadBalancer + RequestInterceptor；Python 用 httpx 手写 URL + 可信头，响应同为 BaseResponse 形态（code/data/message），跨语言口径一致。
+面试服务经 `JOB_SERVICE_URL`（容器内 `http://arena-job-service:8001`）请求 `/api/job/internal/target/{user_id}`，Python 端统一返回 `BaseResponse` 形态（`code/data/message`），跨语言口径一致；若用户未锁定目标岗位或招聘服务不可用，面试策略自动降级为常规简历/全库出题。
 
 ## 面试怎么讲
 
@@ -166,4 +154,4 @@ if body.get("code") != 0 or not body.get("data"):
 - [ ] 记住鉴权两道：JwtInterceptor 白名单 /api/internal + checkToken 共享密钥
 - [ ] 能对比四个调用点改造前后的依赖变化
 - [ ] 能说出「数据访问跟属主，业务决策跟场景」的下沉原则
-- [ ] 知道 Python tutor→job 的 httpx 内部调用与可信头透传
+- [ ] 知道面试服务调 Python `arena-job-service` 内部目标岗位接口的契约与降级策略

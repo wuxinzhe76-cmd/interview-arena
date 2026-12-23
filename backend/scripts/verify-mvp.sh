@@ -25,8 +25,8 @@ curl -s -m 90 -X POST $B/api/interview/start -H 'Content-Type: application/json'
   -H "Authorization: Bearer $TOKEN" -d '{"mode":2}' | head -c 600; echo
 echo "== 8 招聘服务(经网关) =="
 curl -s -m 10 $B/api/job/target/current -H "Authorization: Bearer $TOKEN" | head -c 250; echo
-echo "== 9 学习服务(经网关) =="
-curl -s -m 10 $B/api/tutor/path/current -H "Authorization: Bearer $TOKEN" | head -c 250; echo
+echo "== 9 HKUDS/DeepTutor SSO 票据(经网关) =="
+curl -s -m 15 -X POST $B/api/user/deeptutor/sso -H "Authorization: Bearer $TOKEN" | head -c 250; echo
 echo "== 10 Kafka arena.* topics =="
 docker exec agent-insight-kafka kafka-topics --bootstrap-server localhost:9092 --list 2>/dev/null | grep arena
 echo "== DONE =="

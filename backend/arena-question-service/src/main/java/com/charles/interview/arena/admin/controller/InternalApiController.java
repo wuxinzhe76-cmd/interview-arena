@@ -47,7 +47,7 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 服务间内部接口（/api/internal/**）
  * <p>
- * 调用方：arena-interview-service（Feign）、Python job/tutor 服务（httpx）。
+ * 调用方：arena-interview-service（Feign）、Python arena-job-service（httpx）。
  * 鉴权：不走用户 JWT（JwtInterceptor 白名单放行），
  * 由本控制器统一校验 X-Internal-Token 共享密钥。
  * <p>

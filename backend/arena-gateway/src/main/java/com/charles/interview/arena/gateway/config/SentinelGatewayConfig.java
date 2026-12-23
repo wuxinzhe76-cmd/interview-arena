@@ -57,8 +57,10 @@ public class SentinelGatewayConfig {
         // 1. 路由级总 QPS 保护
         rules.add(new GatewayFlowRule("arena-interview-route")
                 .setCount(5).setIntervalSec(1));
-        rules.add(new GatewayFlowRule("arena-tutor-route")
-                .setCount(3).setIntervalSec(1));
+        rules.add(new GatewayFlowRule("arena-deeptutor-route")
+                .setCount(60).setIntervalSec(1));
+        rules.add(new GatewayFlowRule("arena-deeptutor-ws-route")
+                .setCount(20).setIntervalSec(1));
         rules.add(new GatewayFlowRule("arena-job-route")
                 .setCount(5).setIntervalSec(1));
         rules.add(new GatewayFlowRule("arena-auth-route")
@@ -68,15 +70,19 @@ public class SentinelGatewayConfig {
 
         // 2. 单 IP 维度热点防刷（防单人撞库/刷爆 LLM Token）
         rules.add(new GatewayFlowRule("arena-auth-route")
-                .setCount(3).setIntervalSec(1)
+                .setCount(5).setIntervalSec(1)
                 .setParamItem(new GatewayParamFlowItem()
                         .setParseStrategy(SentinelGatewayConstants.PARAM_PARSE_STRATEGY_CLIENT_IP)));
         rules.add(new GatewayFlowRule("arena-interview-route")
                 .setCount(2).setIntervalSec(1)
                 .setParamItem(new GatewayParamFlowItem()
                         .setParseStrategy(SentinelGatewayConstants.PARAM_PARSE_STRATEGY_CLIENT_IP)));
-        rules.add(new GatewayFlowRule("arena-tutor-route")
-                .setCount(2).setIntervalSec(1)
+        rules.add(new GatewayFlowRule("arena-deeptutor-route")
+                .setCount(30).setIntervalSec(1)
+                .setParamItem(new GatewayParamFlowItem()
+                        .setParseStrategy(SentinelGatewayConstants.PARAM_PARSE_STRATEGY_CLIENT_IP)));
+        rules.add(new GatewayFlowRule("arena-deeptutor-ws-route")
+                .setCount(10).setIntervalSec(1)
                 .setParamItem(new GatewayParamFlowItem()
                         .setParseStrategy(SentinelGatewayConstants.PARAM_PARSE_STRATEGY_CLIENT_IP)));
 
@@ -89,8 +95,8 @@ public class SentinelGatewayConfig {
     public void loadDegradeRules() {
         List<DegradeRule> degradeRules = new ArrayList<>();
 
-        // 下游 LLM/Python 服务异常比例 >= 50%（至少 5 次请求）-> 熔断 15s
-        for (String routeId : List.of("arena-interview-route", "arena-tutor-route", "arena-job-route")) {
+        // 下游 LLM/DeepTutor/Python 服务异常比例 >= 50%（至少 5 次请求）-> 熔断 15s
+        for (String routeId : List.of("arena-interview-route", "arena-deeptutor-route", "arena-job-route")) {
             degradeRules.add(new DegradeRule(routeId)
                     .setGrade(RuleConstant.DEGRADE_GRADE_EXCEPTION_RATIO)
                     .setCount(0.5)

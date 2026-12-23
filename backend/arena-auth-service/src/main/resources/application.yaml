@@ -44,3 +44,11 @@ management:
   endpoint:
     health:
       show-details: always
+
+# HKUDS/DeepTutor 统一网关 SSO 集成配置（内部容器直连，不对外暴露）
+deeptutor:
+  internal-url: ${DEEPTUTOR_INTERNAL_URL:http://hkuds-deeptutor:8001}
+  admin-username: ${DEEPTUTOR_ADMIN_USERNAME:arena_admin}
+  admin-password: ${DEEPTUTOR_ADMIN_PASSWORD:ArenaTutor@2026!}
+  sso-secret: ${DEEPTUTOR_SSO_SECRET:interview-arena-deeptutor-sso-secret-2026}
+  ticket-ttl-seconds: 60

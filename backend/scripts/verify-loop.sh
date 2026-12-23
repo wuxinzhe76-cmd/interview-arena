@@ -1,5 +1,5 @@
 #!/bin/bash
-# 闭环验证：面试答题→结束→报告事件→Python 反哺；Tutor 学习路径生成
+# 闭环验证：面试答题→结束→报告事件→招聘服务反哺；DeepTutor 统一网关 SSO 票据签发
 B=http://127.0.0.1
 TOKEN=$(curl -s -m 10 -X POST $B/api/user/login -H 'Content-Type: application/json' \
   -d '{"username":"mvp_test","password":"Mvp@2026test"}' | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['accessToken'])")
@@ -16,14 +16,8 @@ curl -s -m 60 -X POST $B/api/interview/end/$SID -H "$AUTH" | head -c 300; echo
 sleep 10
 echo "== 4 面试服务报告消费日志 =="
 docker logs --tail 80 arena-interview-service 2>&1 | grep -E "报告|记忆整合|PDF|consolidate" | tail -4
-echo "== 5 Tutor 反哺日志 =="
-docker logs --tail 80 arena-deeptutor-service 2>&1 | grep -iE "report|薄弱|weakness" | tail -3
-echo "== 6 Job 反哺日志 =="
+echo "== 5 Job 反哺日志 =="
 docker logs --tail 80 arena-job-service 2>&1 | grep -iE "report|匹配|match" | tail -3
-echo "== 7a Tutor Gap 分析 =="
-curl -s -m 120 -X POST $B/api/tutor/gap/analyze -H 'Content-Type: application/json' -H "$AUTH" -d '{}' | head -c 400; echo
-echo "== 7b Tutor 学习路径生成(LangGraph, 1-3分钟) =="
-curl -s -m 280 -X POST $B/api/tutor/path/generate -H 'Content-Type: application/json' -H "$AUTH" -d '{}' | head -c 500; echo
-echo "== 8 当前学习路径 =="
-curl -s -m 15 $B/api/tutor/path/current -H "$AUTH" | head -c 400; echo
+echo "== 6 HKUDS/DeepTutor SSO 票据签发 =="
+curl -s -m 20 -X POST $B/api/user/deeptutor/sso -H 'Content-Type: application/json' -H "$AUTH" | head -c 300; echo
 echo "== DONE =="

@@ -345,61 +345,9 @@ export interface JobMatchResult {
   gapSkills?: JdSkill[];
 }
 
-// ========== DeepTutor 学习服务 (arena-deeptutor-service) ==========
-export interface GapReportVO {
-  id: number;
-  userId: number;
-  jobId?: number;
-  gapSkills: JdSkill[];
-  coveredSkills: string[];
-  score: number;
-  createTime?: string;
-}
-
-export interface LearningPathItemVO {
-  id: number;
-  seq: number;
-  knowledgePoint: string;
-  topic: string;
-  reason?: string;
-  status: 'pending' | 'learning' | 'learned';
-  score?: number;
-  learnedAt?: string;
-}
-
-export interface LearningPathVO {
-  id: number;
-  userId: number;
-  jobId?: number;
-  gapReportId?: number;
-  title: string;
-  status: string;
-  progress: { learned: number; total: number };
-  items: LearningPathItemVO[];
-  createTime?: string;
-}
-
-export interface TutorLessonStartVO {
-  sessionId: string;
-  knowledgePoint: string;
-  topic: string;
-  outline: string[];
-  lesson: string;
-  quiz: { question: string };
-  rounds: number;
-}
-
-export interface TutorLessonAnswerVO {
-  sessionId: string;
-  evaluation: { score: number; passed: boolean; feedback: string; weakPoints?: string[] };
-  completed: boolean;
-  rounds: number;
-  nextLesson?: string;
-  nextQuiz?: { question: string };
-}
-
-export interface KnowledgeGraphVO {
-  topic: string;
-  nodes: { id: number; name: string; description?: string }[];
-  edges: { from: number; to: number; relation: string }[];
+// ========== HKUDS/DeepTutor 统一网关 SSO ==========
+export interface DeepTutorSsoVO {
+  ticket: string;
+  username: string;
+  expiresInSeconds: number;
 }

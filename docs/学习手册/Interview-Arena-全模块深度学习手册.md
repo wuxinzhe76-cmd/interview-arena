@@ -2,7 +2,7 @@
 
 > **定位**：这不是“项目功能说明书”，而是按**大厂后台 + AI Agent 工程面试标准**编写的逐模块深度学习教材。  
 > **学习方法**：每一章固定拆为三部分——**① 工业级通用原理（面试官考的底层） → ② 本项目真实落地与源码路径（你项目怎么写的） → ③ 生产踩坑与面试深挖追问**。  
-> **适用架构版本**：Java 21 / Spring Boot 3.5.15 / Spring Cloud 2025（5 模块）+ Python 3.11 / FastAPI / LangGraph（2 服务）+ Next.js 14 + ES 8.11 + Kafka KRaft + Nacos + Redis + MySQL。
+> **适用架构版本**：Java 21 / Spring Boot 3.5.15 / Spring Cloud 2025（5 模块）+ Python 3.11 / FastAPI / ARQ（`arena-job-service`）+ 官方 `HKUDS/DeepTutor`（统一网关 SSO 集成）+ Next.js 14 + ES 8.11 + Kafka KRaft + Nacos + Redis + MySQL。
 
 ---
 
@@ -12,7 +12,7 @@
 3. [模块三：智能面试 Agent 主流程、ReAct 与 Harness 五层护栏（arena-interview-service）](#模块三智能面试-agent-主流程react-与-harness-五层护栏arena-interview-service)
 4. [模块四：记忆系统全解——三层 Agent 记忆 + FSRS-5 遗忘曲线 + 复习 Agent](#模块四记忆系统全解三层-agent-记忆--fsrs-5-遗忘曲线--复习-agent)
 5. [模块五：工业级混合 RAG 管道与在线判题（arena-question-service）](#模块五工业级混合-rag-管道与在线判题arena-question-service)
-6. [模块六：Python 异构微服务——招聘引擎与 LangGraph DeepTutor](#模块六python-异构微服务招聘引擎与-langgraph-deeptutor)
+6. [模块六：异构微服务与官方 HKUDS/DeepTutor 统一网关 SSO 集成](#模块六异构微服务与官方-hkudsdeeptutor-统一网关-sso-集成)
 7. [模块七：Kafka 统一消息总线与求职学习闭环](#模块七kafka-统一消息总线与求职学习闭环)
 8. [模块八：跨语言全链路可观测性与 4C16G 生产资源治理](#模块八跨语言全链路可观测性与-4c16g-生产资源治理)
 
@@ -200,25 +200,49 @@ Client -> Nginx (关 SSE 缓冲/静态缓存)
 
 ---
 
-## 模块六：Python 异构微服务——招聘引擎与 LangGraph DeepTutor
+## 模块六：异构微服务与官方 HKUDS/DeepTutor 统一网关 SSO 集成
 
-### 6.1 为什么采用 Java + Python 异构微服务？
-- **Java（Spring Boot / Cloud）**：强类型、高并发稳定、治理生态成熟，承接网关、认证、题库/FSRS 状态机、面试 Harness。
-- **Python（FastAPI / LangGraph / ARQ）**：AI 生态原生，适合非结构化网页抓取清洗、JD/简历 LLM 抽取、LangGraph 状态图教学循环。
-- **统一治理**：`services-python/common/` 封装 `nacos_registry.py`（5s 心跳 + 退出注销）、`kafka_bus.py`（aiokafka 后台退避重连 + 兼容 Java 二次 JSON 解码）、`es_client.py`（BM25+kNN RRF）、`observability.py`（统一 Span 上报），让 Spring Cloud Gateway 按 `lb://arena-job-service` / `lb://arena-deeptutor-service` 无差别路由。
+### 6.1 为什么采用 Java + Python 异构微服务 + 官方开源系统统一网关集成？
+- **Java（Spring Boot / Cloud）**：强类型、高并发稳定、治理生态成熟，承接统一网关、认证、题库/FSRS 状态机、面试 Harness。
+- **Python（FastAPI / ARQ）**：AI 生态原生，适合非结构化网页抓取清洗与 JD/简历 LLM 抽取（`arena-job-service`）。
+- **开源系统深度集成（`HKUDS/DeepTutor`）**：不重复造低质量轮子，直接以内网容器方式引入官方 `ghcr.io/hkuds/deeptutor:latest`，通过 **统一网关 Token Exchange SSO + JIT 账号预置 + Redis 会话联动吊销** 将其无缝纳入 Interview Arena 权限体系。
+- **统一治理**：`services-python/common/` 封装 `nacos_registry.py`（5s 心跳 + 退出注销）、`kafka_bus.py`（aiokafka 后台退避重连 + 兼容 Java 二次 JSON 解码）、`es_client.py`（BM25+kNN RRF）、`observability.py`（统一 Span 上报），让 Spring Cloud Gateway 按 `lb://arena-job-service` 无差别路由。
 
 ### 6.2 `arena-job-service`（端口 8001，独立库 `db_job`）
 - **JD 技能抽取（LLM + 词典双链路）**：抽取 `{name, level, weight(1-5)}` 技能树，LLM 不可用时降级 50+ 技能词典规则。
 - **匹配度公式**：$0.7 \times \text{技能加权覆盖率} + 0.3 \times \text{向量语义相似度}$。
 - **合规异步采集（ARQ + Redis）**：**SSRF 防护**（`getaddrinfo` 拒绝私网/回环/保留段 IP）+ **`robots.txt` 校验** + **单并发 2s 限速** + 队列不可用降级进程内异步任务。
 
-### 6.3 `arena-deeptutor-service`（端口 8002，独立库 `db_tutor`）
-- **LangGraph 6 节点补弱状态机**（`app/graph/flow.py`）：
-  ```text
-  首轮:   START -> retrieve_context(ES) -> plan_outline -> teach -> quiz -> END
-  答题轮: START -> evaluate -> (score>=60 或 rounds>=3 ? finish : teach[注入weakPoints重讲] -> quiz) -> END
-  ```
-- **持久化巧思**：图只编译一次全局复用，不用重型 Checkpointer，直接用 MySQL `tutor_session.state_json` 持久化 `LessonState`；`_quiz_vo` 下发前剥离参考答案防泄露。
+### 6.3 官方 `HKUDS/DeepTutor` 统一网关 SSO 鉴权架构（核心工程亮点）
+很多人在项目里内嵌开源系统时直接裸露端口、放开匿名访问，存在严重的越权与数据串号风险。本项目按工业级 **BFF + Gateway Token Exchange SSO** 方案落地：
+
+```text
+1. 用户登录 Interview Arena -> Redis 写入 access:{userId} = accessToken
+2. 前端打开 /tutor -> POST /api/user/deeptutor/sso（携带 JWT，经 arena-gateway）
+3. arena-auth-service (DeepTutorSsoService)：
+   - 按 userId 确定性派生隔离账号 arena_u_{userId} 与 HMAC 密码
+   - Fast Path 直接 POST http://hkuds-deeptutor:8001/api/auth/login 拿 dt_token
+   - 首次登录走 JIT Provisioning：引导管理员登录 -> POST /api/auth/users 建号 ->
+     PUT /api/auth/profile/password 自动清除 must_change_password -> 拿到 dt_token
+   - 签发 60s 一次性 ticket 写入 Redis dt:sso:ticket:{ticket}（绑定 accessToken）
+4. 前端 iframe 加载 http://<host>:3782/dt-sso/callback?ticket=...
+5. Nginx :3782 注入 X-Gateway-Channel: deeptutor -> arena-gateway:8080
+   (Nginx :80 显式清空 X-Gateway-Channel，杜绝外部伪造通道)
+6. DeepTutorSsoGatewayFilter(Order=-110)：
+   - 原子 GETDEL 消费 ticket -> 二次比对 Redis access:{userId} ->
+     种植 HttpOnly Cookie（dt_token + arena_dt_uid + arena_dt_at）-> 302 跳转 /
+   - 后续每次 HTML / API / WebSocket 请求实时校验 arena_dt_at == Redis access:{userId}
+   - 一旦用户在 Interview Arena 登出（删除 access:{userId}），网关秒级 401 并清 Cookie
+7. 路由分发：
+   - Upgrade: websocket -> arena-deeptutor-ws-route (ws://hkuds-deeptutor:3782)
+   - 普通 HTTP/SSE -> arena-deeptutor-route (http://hkuds-deeptutor:3782)
+   - 复用 IpAccessControlGlobalFilter(-200) + Sentinel 路由/单 IP 限流与熔断降级
+```
+
+- **源码路径**：
+  - 票据签发与 JIT 预置：`backend/arena-auth-service/.../admin/service/DeepTutorSsoService.java`
+  - 网关 SSO 换 Cookie 与统一吊销：`backend/arena-gateway/.../gateway/filter/DeepTutorSsoGatewayFilter.java`
+  - 前端内嵌工作区：`frontend/src/app/tutor/page.tsx`
 
 ---
 
@@ -226,9 +250,8 @@ Client -> Nginx (关 SSE 缓冲/静态缓存)
 
 ### 7.1 为什么全栈收敛只留 Kafka（移除 RabbitMQ）？
 1. **4C16G 内存治理**：砍掉 RabbitMQ 直接释放 ~400MB 内存与一套运维面；
-2. **多消费者组广播天然契合闭环**：同一条 `arena.interview.report.ready` 事件被 **3 个独立消费组**同时消费互不干扰：
+2. **多消费者组广播天然契合闭环**：同一条 `arena.interview.report.ready` 事件被多个独立消费组同时消费互不干扰：
    - `arena-interview-report`（Java）：记忆整合 + 结构化报告入库；
-   - `arena-deeptutor-service`（Python）：把面试薄弱点追加进活跃学习路径补弱清单；
    - `arena-job-service`（Python）：薄弱点命中 JD 技能扣减岗位匹配分，真实反映可投递就绪度。
 
 ### 7.2 闭环核心 Topic 清单
@@ -236,9 +259,8 @@ Client -> Nginx (关 SSE 缓冲/静态缓存)
 |---|---|---|---|
 | `arena.judge.submit` | `arena-question-service` | `JudgeConsumer` | 代码沙箱异步判题 |
 | `arena.memory.extract` | `arena-question-service` | `MemoryExtractConsumer` | 提交答案异步抽取 ES 观察事实（幂等 `attemptId#seq`） |
-| `arena.job.target.selected` | `arena-job-service` | `arena-deeptutor-service` | 锁定目标岗位 → 自动算 Gap 并生成学习路径 |
-| `arena.tutor.knowledge.learned` | `arena-deeptutor-service` | `TutorLearnedConsumer` | DeepTutor 结业 → 自动关联题库建 FSRS 复习卡 |
-| `arena.interview.report.ready` | `arena-interview-service` | 面试报告 / DeepTutor / Job 三方 | 面试结束 → 报告落库 + 画像整合 + 补弱清单 + 修正匹配分 |
+| `arena.job.target.selected` | `arena-job-service` | 扩展订阅方 | 锁定目标岗位发布全量技能上下文 |
+| `arena.interview.report.ready` | `arena-interview-service` | 面试报告 / Job 消费组 | 面试结束 → 报告落库 + 画像整合 + 修正岗位匹配分 |
 
 ---
 
@@ -250,6 +272,6 @@ Client -> Nginx (关 SSE 缓冲/静态缓存)
 - Python 侧 `services-python/common/observability.py` 在中间件中绑定 `contextvar` 并异步批量上报至 Agent-Insight（Kafka → ClickHouse），实现跨语言调用链拼接与 Token 成本统计。
 
 ### 8.2 4C16G 单机生产部署与踩坑实录
-- **内存预算先行**：逐容器 `mem_limit` 封顶（Nacos 1200m / Gateway 500m / Auth 500m / Question 900m / Interview 900m / Job 512m / Tutor 512m / Kafka 1g / ClickHouse 1g），JVM `-Xmx` 严控在容器限额的 60~70%（预留 Metaspace + 线程栈 + 堆外内存，防 cgroup OOM exit 137）。
+- **内存预算先行**：逐容器 `mem_limit` 封顶（Nacos 1200m / Gateway 500m / Auth 500m / Question 900m / Interview 900m / Job 512m / HKUDS/DeepTutor 1400m / Kafka 1g / ClickHouse 1g），JVM `-Xmx` 严控在容器限额的 60~70%（预留 Metaspace + 线程栈 + 堆外内存，防 cgroup OOM exit 137）；DeepTutor 复用既有 Redis DB 1 省去独立 Redis 容器开销。
 - **日志防爆三道闸**：Docker `json-file` 统一 `max-size: 20m, max-file: 3`；业务日志写本地滚动文件不进 ES；ClickHouse 表级 `TTL 14 DAY`。
 - **关键实测踩坑**：① Java `KafkaTemplate<String,String>` + `JsonSerializer` 会二次包壳 JSON，Python 消费端做防御性二次解码；② Next.js standalone 需 `ENV HOSTNAME=0.0.0.0` 否则容器健康检查探针拒绝连接；③ ES `bulk()` 项级失败不抛异常，必须检查 `bulkResponse.errors()` 防静默丢文档。

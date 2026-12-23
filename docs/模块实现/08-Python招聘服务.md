@@ -7,7 +7,7 @@
 
 ## 职责定位
 
-- 求职闭环起点：录入/采集 JD → LLM 抽技能树 → 简历解析 → 匹配打分 → **锁定目标岗位发 Kafka 事件**，驱动 DeepTutor 生成学习路径。
+- 求职闭环起点：录入/采集 JD → LLM 抽技能树 → 简历解析 → 匹配打分 → **锁定目标岗位发 Kafka 事件**，同时通过内部接口供 `arena-interview-service` 模式 3 拉取目标岗位上下文。
 - 消费面试报告事件，把面试暴露的薄弱点反哺岗位匹配分。
 - 验证异构技术栈接入：Python 服务以同名注册 Nacos，网关 `lb://arena-job-service` 无差别路由。
 
@@ -75,7 +75,7 @@ event = build_event(
 await bus.send(TOPIC_JOB_TARGET_SELECTED, event, key=str(user_id))
 ```
 
-事件带全量上下文（JD 技能树 + 简历技能），DeepTutor 消费后**无需回查**即可做 Gap 分析 + 生成学习路径。`/internal/target/{user_id}` 供 tutor 手动 Gap 分析时 httpx 拉取。
+事件带全量上下文（JD 技能树 + 简历技能），下游消费方**无需回查**即可响应目标岗位变更；`/internal/target/{user_id}` 供 `arena-interview-service` 模式 3 拉取结构化 JD 与简历技能。
 
 ### 6. 合规采集（crawl_service.py + ARQ）
 

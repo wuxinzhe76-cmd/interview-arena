@@ -23,6 +23,18 @@ spring:
         connect-timeout: 5000
         response-timeout: 120s
       routes:
+        # HKUDS/DeepTutor 统一网关反代（仅由 Nginx :3782 注入 X-Gateway-Channel: deeptutor 匹配）
+        - id: arena-deeptutor-ws-route
+          uri: ${DEEPTUTOR_WS_URL:ws://hkuds-deeptutor:3782}
+          order: -20
+          predicates:
+            - Header=X-Gateway-Channel, deeptutor
+            - Header=Upgrade, (?i)websocket
+        - id: arena-deeptutor-route
+          uri: ${DEEPTUTOR_FRONTEND_URL:http://hkuds-deeptutor:3782}
+          order: -10
+          predicates:
+            - Header=X-Gateway-Channel, deeptutor
         - id: arena-auth-route
           uri: lb://arena-auth-service
           predicates:
@@ -39,10 +51,6 @@ spring:
           uri: lb://arena-job-service
           predicates:
             - Path=/api/job/**
-        - id: arena-tutor-route
-          uri: lb://arena-deeptutor-service
-          predicates:
-            - Path=/api/tutor/**
 
 management:
   endpoints:

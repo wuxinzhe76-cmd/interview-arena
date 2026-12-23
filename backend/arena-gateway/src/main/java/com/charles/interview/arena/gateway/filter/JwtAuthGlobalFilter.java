@@ -62,6 +62,11 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+        // DeepTutor 统一通道已由 DeepTutorSsoGatewayFilter(-110) 完成 Cookie + Redis 会话校验
+        if (Boolean.TRUE.equals(exchange.getAttribute(DeepTutorSsoGatewayFilter.ATTR_DEEPTUTOR_AUTHED))) {
+            return chain.filter(exchange);
+        }
+
         ServerHttpRequest request = exchange.getRequest();
         String path = request.getURI().getPath();
 

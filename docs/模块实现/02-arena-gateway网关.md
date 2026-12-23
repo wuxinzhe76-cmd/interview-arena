@@ -16,6 +16,7 @@
 
 - `backend/arena-gateway/src/main/java/com/charles/interview/arena/gateway/GatewayApplication.java`
 - `backend/arena-gateway/src/main/java/com/charles/interview/arena/gateway/filter/IpAccessControlGlobalFilter.java`（Order=-200，静态+Redis 动态 IP 黑白名单，500ms fail-open）
+- `backend/arena-gateway/src/main/java/com/charles/interview/arena/gateway/filter/DeepTutorSsoGatewayFilter.java`（Order=-110，HKUDS/DeepTutor 一次性 SSO 票据消费、HttpOnly Cookie 种植与 Redis 统一登出吊销）
 - `backend/arena-gateway/src/main/java/com/charles/interview/arena/gateway/filter/JwtAuthGlobalFilter.java`（Order=-100，JWT+Redis 鉴权 + TraceId）
 - `backend/arena-gateway/src/main/java/com/charles/interview/arena/gateway/filter/ClientTypeGlobalFilter.java`（Order=-90，`X-Client-Type` 多端适配与分页/精简头注入）
 - `backend/arena-gateway/src/main/java/com/charles/interview/arena/gateway/config/SentinelGatewayConfig.java`（路由级 QPS + 单 IP 热点防刷 + 异常/慢调用熔断降级）
@@ -72,10 +73,11 @@ WHITE_LIST（startsWith 匹配）：`/api/user/register|login|refresh`、`/api/h
 
 | 路由 ID | QPS 阈值 | 理由 |
 |---|---|---|
-| arena-interview-route | 5 | LLM 成本高 |
-| arena-tutor-route | 3 | LangGraph 多节点连调 LLM，最贵 |
+| arena-interview-route | 5（单 IP 2） | LLM 成本高 |
+| arena-deeptutor-route | 60（单 IP 30） | 官方 HKUDS/DeepTutor Web + API 统一入口 |
+| arena-deeptutor-ws-route | 20（单 IP 10） | DeepTutor WebSocket 实时通道 |
 | arena-job-route | 5 | JD 抽取/匹配调 LLM |
-| arena-auth-route | 10 | 防撞库 |
+| arena-auth-route | 10（单 IP 5） | 登录与 DeepTutor SSO 换票防撞库 |
 | arena-question-route | 50 | 读多写少，放宽 |
 
 ```java
@@ -95,7 +97,8 @@ GatewayRuleManager.loadRules(rules);
 | arena-question-route | /api/question/**, /api/questionBank/**, /api/testCase/**, /api/judge/**, /api/memory/**, /api/rag/**, /api/health | lb://arena-question-service |
 | arena-interview-route | /api/interview/** | lb://arena-interview-service |
 | arena-job-route | /api/job/** | lb://arena-job-service（Python） |
-| arena-tutor-route | /api/tutor/** | lb://arena-deeptutor-service（Python） |
+| arena-deeptutor-ws-route | Header: X-Gateway-Channel=deeptutor & Upgrade=websocket | ws://hkuds-deeptutor:3782 |
+| arena-deeptutor-route | Header: X-Gateway-Channel=deeptutor | http://hkuds-deeptutor:3782 |
 
 Python 服务通过 nacos-sdk-python 以同名注册，网关无需感知语言差异。
 
@@ -158,7 +161,7 @@ private Claims parse(String token) {
 答：内部头是下游的信任凭据，如果不清除外部同名头，攻击者带 `X-User-Id: 1` 访问白名单接口就能冒充用户 1。这是网关改造最常见的越权漏洞。我们的实现里白名单路径也走 mutate 后的 request，保证任何路径都不会透传伪造头。
 
 **Q3：限流为什么按路由分级而不是全局一个阈值？**
-答：成本模型不同。tutor 一次请求触发 LangGraph 检索→大纲→精讲→测验 4+ 次 LLM 调用，5 QPS 的面试和 50 QPS 的题库查询对系统的压力差一个数量级。Sentinel 的 GatewayFlowRule 天然支持 route 维度，代码内置规则是 MVP 取舍，生产迁 Nacos 数据源可动态调整。被限流返回 429 + 统一 JSON，前端可提示重试。
+答：成本模型不同。面试一次请求触发多步 Agent + LLM 调用（5 QPS），DeepTutor 完整前端工作区并发拉取静态资源与 API（60 QPS + WS 20 QPS），题库查询读多写少（50 QPS），对系统压力差一个数量级。Sentinel 的 GatewayFlowRule 天然支持 route + 单 IP 热点维度，被限流返回 429 + 统一 JSON，熔断返回 503。
 
 ## 复习检查清单
 
