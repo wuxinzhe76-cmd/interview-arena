@@ -67,7 +67,11 @@ public class DeepTutorSsoService {
             @Value("${deeptutor.sso-secret:interview-arena-deeptutor-sso-secret-2026}") String ssoSecret,
             @Value("${deeptutor.ticket-ttl-seconds:60}") long ticketTtlSeconds) {
         this(stringRedisTemplate, objectMapper,
-                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build(),
+                // DeepTutor 后端 uvicorn/h11 不支持 h2c 升级，必须显式固定 HTTP/1.1
+                HttpClient.newBuilder()
+                        .version(HttpClient.Version.HTTP_1_1)
+                        .connectTimeout(Duration.ofSeconds(5))
+                        .build(),
                 deepTutorBaseUrl, adminUsername, adminPassword, ssoSecret, ticketTtlSeconds);
     }
 
